@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Store } from "../src/db/store";
+import { GitHubClient } from "../src/github/client";
+import { FEEDS, type Feed, type FeedDelta, type PRSummary } from "../src/types";
+import {
+  collectDeltas,
+  notificationsEnabled,
+  setSpawnImplForTests,
+  setWriteBellForTests,
+  toggleNotifications,
+} from "../src/notify";
+import { autoPollDelayMs, sweep, type FetchFeedFn } from "../src/poller";
+
+let dir: string;
+let dbPath: string;
+
+const defaultWriteBell = () => {
+  process.stdout.write("\x07");
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "gw-poller-"));
+  dbPath = join(dir, "cache", "db.sqlite");
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  setSpawnImplForTests(Bun.spawn);
+  setWriteBellForTests(defaultWriteBell);
+});
+
+function pr(repo: string, number: number, updatedAt: string): PRSummary {
+  return {
+    repo,
+    number,
+    title: `PR ${number}`,
+    author: "alice",
+    comments: 0,
+    htmlUrl: `https://github.com/${repo}/pull/${number}`,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt,
+  };
+}
+
+function fakeFetch(perFeed: Partial<Record<Feed, PRSummary[] | Error>>): FetchFeedFn {
+  return async (_client, feed) => {
+    const v = perFeed[feed];
+    if (v instanceof Error) throw v;
+    return v ?? [];
+  };
+}
+
+function delta(newCount: number, bumpedCount: number, samples: string[]): FeedDelta {
+  return { newCount, bumpedCount, samples };
+}
+
+describe("sweep", () => {
+  test("writes rows, memberships, and poll timestamps for each feed", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    const impl = fakeFetch({
+      review_requested: [pr("a/b", 1, "2026-01-01T00:00:00Z")],
+      mentions: [pr("c/d", 2, "2026-01-02T00:00:00Z")],
+      mine: [pr("e/f", 3, "2026-01-03T00:00:00Z")],
+      involves: [pr("g/h", 4, "2026-01-04T00:00:00Z")],
+    });
+
+    const result = await sweep(client, store, { suppressNotify: true, fetchFeedImpl: impl });
+
+    expect(result.errors).toEqual({});
+    for (const feed of FEEDS) {
+      const rows = store.feedPRs(feed);
+      expect(rows).toHaveLength(1);
+      const stamp = store.getMeta(`poll:${feed}:at`);
+      expect(stamp).not.toBeNull();
+      expect(Number(stamp)).toBeLessThanOrEqual(Date.now());
+    }
+    store.close();
+  });
+
+  test("feed failure lands in errors, other feeds still populate", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    const impl = fakeFetch({
+      mentions: new Error("boom"),
+      mine: [pr("e/f", 3, "2026-01-03T00:00:00Z")],
+    });
+
+    const result = await sweep(client, store, { suppressNotify: true, fetchFeedImpl: impl });
+
+    expect(result.errors.mentions).toBe("boom");
+    expect(result.errors.review_requested).toBeUndefined();
+    expect(store.feedPRs("mine")).toHaveLength(1);
+    expect(store.getMeta("poll:mine:at")).not.toBeNull();
+    expect(store.getMeta("poll:mentions:at")).toBeNull();
+    store.close();
+  });
+
+  test("first sweep with suppressNotify never notifies even with deltas", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    let spawned = 0;
+    let bells = 0;
+    setSpawnImplForTests((() => {
+      spawned++;
+      return {} as never;
+    }) as typeof Bun.spawn);
+    setWriteBellForTests(() => {
+      bells++;
+    });
+
+    const result = await sweep(client, store, {
+      suppressNotify: true,
+      fetchFeedImpl: fakeFetch({ mine: [pr("a/b", 1, "2026-01-01T00:00:00Z")] }),
+    });
+
+    expect(result.notified).toBe(false);
+    expect(spawned).toBe(0);
+    expect(bells).toBe(0);
+    store.close();
+  });
+
+  test("second sweep with bumps notifies with count and up-to-3 lines; muted does not", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    const spawnedArgs: string[][] = [];
+    let spawned = 0;
+    setSpawnImplForTests(((args: string[]) => {
+      spawned++;
+      spawnedArgs.push(args as string[]);
+      return {} as never;
+    }) as unknown as typeof Bun.spawn);
+    let bells = 0;
+    setWriteBellForTests(() => {
+      bells++;
+    });
+
+    // first sweep: seed baseline
+    await sweep(client, store, {
+      suppressNotify: true,
+      fetchFeedImpl: fakeFetch({
+        review_requested: [pr("a/b", 1, "2026-01-01T00:00:00Z")],
+        mentions: [pr("a/b", 2, "2026-01-01T00:00:00Z")],
+        mine: [pr("a/b", 3, "2026-01-01T00:00:00Z")],
+        involves: [pr("a/b", 4, "2026-01-01T00:00:00Z")],
+      }),
+    });
+    expect(spawned).toBe(0);
+
+    // second sweep: bumps on 5 PRs across two feeds -> 4 sample keys, capped at 3 lines
+    const result = await sweep(client, store, {
+      fetchFeedImpl: fakeFetch({
+        review_requested: [
+          pr("a/b", 1, "2026-01-02T00:00:00Z"),
+          pr("a/b", 2, "2026-01-02T00:00:00Z"),
+        ],
+        mentions: [
+          pr("a/b", 3, "2026-01-02T00:00:00Z"),
+          pr("a/b", 4, "2026-01-02T00:00:00Z"),
+          pr("a/b", 5, "2026-01-02T00:00:00Z"),
+        ],
+      }),
+    });
+
+    expect(result.notified).toBe(true);
+    expect(spawned).toBe(1);
+    expect(bells).toBe(1);
+    const lastArgs = spawnedArgs.at(-1) ?? null;
+    expect(lastArgs?.[0]).toBe("notify-send");
+    expect(lastArgs?.[1]).toBe("-a");
+    expect(lastArgs?.[2]).toBe("gitwatcher");
+    expect(lastArgs?.[3]).toBe("gitwatcher");
+    expect(lastArgs?.[4]).toBe("5 updated:\na/b#1\na/b#2\na/b#3");
+
+    // muted: no notify
+    expect(await toggleNotifications(store)).toBe(false);
+    expect(notificationsEnabled(store)).toBe(false);
+    const muted = await sweep(client, store, {
+      fetchFeedImpl: fakeFetch({ mine: [pr("a/b", 3, "2026-01-03T00:00:00Z")] }),
+    });
+    expect(muted.notified).toBe(false);
+    expect(spawned).toBe(1);
+    expect(spawnedArgs).toHaveLength(1);
+    expect(bells).toBe(1);
+    store.close();
+  });
+});
+
+describe("collectDeltas", () => {
+  test("dedupes samples across feeds and caps at 3", () => {
+    const { count, lines } = collectDeltas({
+      review_requested: delta(1, 1, ["a/b#1", "a/b#2"]),
+      mentions: delta(0, 2, ["a/b#2", "c/d#9"]),
+    });
+    expect(count).toBe(4);
+    expect(lines).toEqual(["a/b#1", "a/b#2", "c/d#9"]);
+  });
+
+  test("empty map yields zero", () => {
+    expect(collectDeltas({})).toEqual({ count: 0, lines: [] });
+  });
+});
+
+describe("autoPollDelayMs", () => {
+  test("0 when remaining >= 10 or null", () => {
+    const client = new GitHubClient("t");
+    expect(autoPollDelayMs(client)).toBe(0);
+    client.rateLimit = { remaining: 10, resetEpochSec: 0 };
+    expect(autoPollDelayMs(client)).toBe(0);
+  });
+
+  test("positive from reset when remaining < 10", () => {
+    const client = new GitHubClient("t");
+    client.rateLimit = {
+      remaining: 0,
+      resetEpochSec: Math.floor(Date.now() / 1000) + 30,
+    };
+    const delay = autoPollDelayMs(client);
+    expect(delay).toBeGreaterThan(0);
+    expect(delay).toBeLessThanOrEqual(30_000);
+  });
+});
+
+describe("notificationsEnabled / toggleNotifications", () => {
+  test("absent meta means enabled; toggle flips and returns new state", async () => {
+    const store = Store.open(dbPath);
+    expect(notificationsEnabled(store)).toBe(true);
+    expect(await toggleNotifications(store)).toBe(false);
+    expect(notificationsEnabled(store)).toBe(false);
+    expect(store.getMeta("notifications_enabled")).toBe("0");
+    expect(await toggleNotifications(store)).toBe(true);
+    expect(notificationsEnabled(store)).toBe(true);
+    store.close();
+  });
+});
