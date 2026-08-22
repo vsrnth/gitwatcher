@@ -167,6 +167,10 @@ No token found -> full-screen setup message: run `gh auth login` or export `GH_T
     (first three titles, then ellipsis). `notify-send` missing -> bell only, never an error.
   - `n` toggles notifications; preference persists in `meta.notifications_enabled`.
 - Status bar shows `updated Ns ago` from `meta.poll:*` timestamps.
+- Resilience: every API call has a 15 s timeout; transient failures (network errors,
+  timeouts, 5xx) are retried up to three times with 1 s / 2 s / 4 s backoff. A 403/429
+  with `retry-after` <= 30 s is waited out once within that budget; harder limits
+  surface immediately as rate-limited state.
 
 ## UI
 
