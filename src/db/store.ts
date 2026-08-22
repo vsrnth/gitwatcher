@@ -1,0 +1,234 @@
+import { Database, type Statement } from "bun:sqlite";
+import { mkdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
+import { applySchema, SchemaMismatchError } from "./schema";
+import type { Feed, FeedDelta, PRRow, PRSummary, TimelineEntry } from "../types";
+
+type PrRecord = {
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  body: string | null;
+  comments: number;
+  html_url: string;
+  created_at: string;
+  updated_at: string;
+  seen_at: string | null;
+  detail_updated_at: string | null;
+};
+
+type TimelineRecord = {
+  id: string;
+  kind: TimelineEntry["kind"];
+  author: string;
+  submitted_at: string;
+  text: string;
+};
+
+export class Store {
+  private db: Database;
+
+  private constructor(db: Database) {
+    this.db = db;
+    this.upsertPr = db.query(`
+      INSERT INTO prs (repo, number, title, author, comments, html_url, created_at, updated_at)
+      VALUES ($repo, $number, $title, $author, $comments, $htmlUrl, $createdAt, $updatedAt)
+      ON CONFLICT(repo, number) DO UPDATE SET
+        title = $title, author = $author, comments = $comments,
+        html_url = $htmlUrl, created_at = $createdAt, updated_at = $updatedAt
+    `);
+    this.insertFeedMembership = db.query("INSERT OR IGNORE INTO pr_feeds (feed, repo, number) VALUES (?, ?, ?)");
+    this.clearFeedMemberships = db.query("DELETE FROM pr_feeds WHERE feed = ?");
+    this.feedPrRows = db.query(`
+      SELECT p.* FROM prs p
+      JOIN pr_feeds f ON f.repo = p.repo AND f.number = p.number
+      WHERE f.feed = ?
+      ORDER BY p.updated_at DESC
+    `);
+    this.prFeeds = db.query("SELECT feed FROM pr_feeds WHERE repo = ? AND number = ?");
+    this.unreadCountStmt = db.query(`
+      SELECT COUNT(*) AS n FROM prs p
+      JOIN pr_feeds f ON f.repo = p.repo AND f.number = p.number
+      WHERE f.feed = ? AND (p.seen_at IS NULL OR p.updated_at > p.seen_at)
+    `);
+    this.markSeenStmt = db.query("UPDATE prs SET seen_at = updated_at WHERE repo = ? AND number = ?");
+    this.prTimestamps = db.query("SELECT updated_at, detail_updated_at FROM prs WHERE repo = ? AND number = ?");
+    this.timelineEntries = db.query(
+      "SELECT id, kind, author, submitted_at, text FROM timeline_entries WHERE repo = ? AND number = ? ORDER BY submitted_at ASC",
+    );
+    this.insertTimelineEntry = db.query(`
+      INSERT INTO timeline_entries (id, repo, number, kind, author, submitted_at, text)
+      VALUES ($id, $repo, $number, $kind, $author, $submittedAt, $text)
+    `);
+    this.deleteTimelineEntries = db.query("DELETE FROM timeline_entries WHERE repo = ? AND number = ?");
+    this.setDetailUpdatedAt = db.query("UPDATE prs SET detail_updated_at = ? WHERE repo = ? AND number = ?");
+    this.setBody = db.query("UPDATE prs SET body = ? WHERE repo = ? AND number = ?");
+    this.getMetaStmt = db.query("SELECT value FROM meta WHERE key = ?");
+    this.setMetaStmt = db.query(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    );
+  }
+
+  private readonly upsertPr: Statement;
+  private readonly insertFeedMembership: Statement;
+  private readonly clearFeedMemberships: Statement;
+  private readonly feedPrRows: Statement<PrRecord, [string]>;
+  private readonly prFeeds: Statement<{ feed: string }, [string, number]>;
+  private readonly unreadCountStmt: Statement<{ n: number }, [string]>;
+  private readonly markSeenStmt: Statement;
+  private readonly prTimestamps: Statement<Pick<PrRecord, "updated_at" | "detail_updated_at">, [string, number]>;
+  private readonly timelineEntries: Statement<TimelineRecord, [string, number]>;
+  private readonly insertTimelineEntry: Statement;
+  private readonly deleteTimelineEntries: Statement;
+  private readonly setDetailUpdatedAt: Statement;
+  private readonly setBody: Statement;
+  private readonly getMetaStmt: Statement<{ value: string }, [string]>;
+  private readonly setMetaStmt: Statement;
+
+  static open(path: string): Store {
+    mkdirSync(dirname(path), { recursive: true });
+    const attempt = (): Store => {
+      const db = new Database(path);
+      try {
+        applySchema(db);
+      } catch (e) {
+        db.close();
+        throw e;
+      }
+      return new Store(db);
+    };
+    try {
+      return attempt();
+    } catch (e) {
+      const recoverable =
+        e instanceof SchemaMismatchError ||
+        /file is not a database|malformed|database disk image/i.test(e instanceof Error ? e.message : String(e));
+      if (!recoverable) throw e;
+      rmSync(path, { force: true });
+      rmSync(`${path}-wal`, { force: true });
+      rmSync(`${path}-shm`, { force: true });
+      return attempt();
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  replaceFeed(feed: Feed, items: PRSummary[]): FeedDelta {
+    const tx = this.db.transaction((feed: Feed, items: PRSummary[]): FeedDelta => {
+      const existing = new Map<string, string>();
+      for (const r of this.db
+        .query<{ repo: string; number: number; updated_at: string }, [string]>(
+          "SELECT f.repo, f.number, p.updated_at FROM pr_feeds f JOIN prs p USING (repo, number) WHERE f.feed = ?",
+        )
+        .all(feed)) {
+        existing.set(`${r.repo}#${r.number}`, r.updated_at);
+      }
+
+      let newCount = 0;
+      let bumpedCount = 0;
+      const samples: string[] = [];
+      for (const item of items) {
+        const prev = existing.get(`${item.repo}#${item.number}`);
+        if (prev === undefined) {
+          newCount++;
+          samples.push(`${item.repo}#${item.number}`);
+        } else if (item.updatedAt > prev) {
+          bumpedCount++;
+          samples.push(`${item.repo}#${item.number}`);
+        }
+        this.upsertPr.run({
+          $repo: item.repo,
+          $number: item.number,
+          $title: item.title,
+          $author: item.author,
+          $comments: item.comments,
+          $htmlUrl: item.htmlUrl,
+          $createdAt: item.createdAt,
+          $updatedAt: item.updatedAt,
+        });
+      }
+
+      this.clearFeedMemberships.run(feed);
+      for (const item of items) this.insertFeedMembership.run(feed, item.repo, item.number);
+
+      return { newCount, bumpedCount, samples };
+    });
+    return tx(feed, items);
+  }
+
+  feedPRs(feed: Feed): PRRow[] {
+    return this.feedPrRows.all(feed).map((r) => ({
+      repo: r.repo,
+      number: r.number,
+      title: r.title,
+      author: r.author,
+      comments: r.comments,
+      htmlUrl: r.html_url,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      unread: r.seen_at === null || r.updated_at > r.seen_at,
+      feeds: this.prFeeds.all(r.repo, r.number).map((f) => f.feed as Feed),
+    }));
+  }
+
+  unreadCount(feed: Feed): number {
+    return this.unreadCountStmt.get(feed)!.n;
+  }
+
+  markSeen(repo: string, number: number): void {
+    this.markSeenStmt.run(repo, number);
+  }
+
+  cachedTimeline(repo: string, number: number): { entries: TimelineEntry[]; fresh: boolean } {
+    const row = this.prTimestamps.get(repo, number);
+    if (!row || row.detail_updated_at === null || row.updated_at > row.detail_updated_at) {
+      return { entries: [], fresh: false };
+    }
+    const entries: TimelineEntry[] = this.timelineEntries.all(repo, number).map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      author: e.author,
+      submittedAt: e.submitted_at,
+      text: e.text,
+    }));
+    return { entries, fresh: true };
+  }
+
+  saveTimeline(
+    repo: string,
+    number: number,
+    updatedAt: string,
+    entries: TimelineEntry[],
+    body?: string | null,
+  ): void {
+    const tx = this.db.transaction(
+      (repo: string, number: number, updatedAt: string, entries: TimelineEntry[], body?: string | null) => {
+        this.deleteTimelineEntries.run(repo, number);
+        this.setDetailUpdatedAt.run(updatedAt, repo, number);
+        if (body !== undefined && body !== null) this.setBody.run(body, repo, number);
+        for (const e of entries)
+          this.insertTimelineEntry.run({
+            $id: e.id,
+            $kind: e.kind,
+            $author: e.author,
+            $submittedAt: e.submittedAt,
+            $text: e.text,
+            $repo: repo,
+            $number: number,
+          });
+      },
+    );
+    tx(repo, number, updatedAt, entries, body);
+  }
+
+  getMeta(key: string): string | null {
+    return this.getMetaStmt.get(key)?.value ?? null;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.setMetaStmt.run(key, value);
+  }
+}
