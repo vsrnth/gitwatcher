@@ -552,3 +552,18 @@ export function App(props: { client: GitHubClient | null; store: Store });
 - Spec coverage: feeds T4, auth T3, retry T3 (spec §Resilience), SQLite semantics T2, polling+notifications T6, read/unread T2+T9, conversation reader T5+T9, keybinds T9, error handling T3/T6/T8/T9, testing throughout.
 - Type consistency checked: `PRRow.unread/feeds`, `FeedDelta.samples`, `cachedTimeline.fresh`, `sweep(opts.fetchFeedImpl)` names match across tasks.
 - Deviation from spec: native `<markdown>` component replaces hand-rolled markdown-lite rendering (strictly better, zero deps).
+
+---
+
+## Next steps (post split-pane UI)
+
+The app now renders a persistent two-pane master–detail layout (commit
+`feat: split-pane master-detail ui`); the mode-switching flow from Task 9 is
+retired. Remaining work:
+
+- [ ] **Live smoke under PTY with real auth**: verify `gh auth token`, launch `bun run src/index.tsx`, confirm all four feeds populate from live search results, `j/k` swaps the reader, `o` opens the browser, `n` toggles + persists, `r` refreshes, `q` quits cleanly.
+- [ ] **Resize handling**: pane widths derive from `renderer.width` at render time; exercise a real terminal resize (narrow <80 and wide >200 cols) and verify column alignment, truncation, and the divider hold.
+- [ ] **Reader line overflow**: `<markdown>` output wider than the right pane currently clips; decide between enabling wrap in the scrollbox/markdown component or clipping with a visual continuation marker, then cover with a render test using a long body.
+- [ ] **Detail scroll memory**: reader resets to top on selection change; optionally remember scroll offset per `(repo, number)` while navigating back and forth within a session.
+- [ ] **Empty-state polish**: per-feed empty hints ("nothing needs review", "no mentions") instead of the generic "no pull requests".
+
