@@ -1,13 +1,19 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
+import { GitHubClient, NoAuthError } from "./github/client";
+import { Store } from "./db/store";
+import { dbPath } from "./paths";
+import { App } from "./App";
+import { SetupScreen } from "./ui/SetupScreen";
 
-function App() {
-  return (
-    <box alignItems="center" justifyContent="center" flexGrow={1}>
-      <text>gitwatcher</text>
-    </box>
-  );
+const store = Store.open(dbPath());
+
+let client: GitHubClient | null = null;
+try {
+  client = new GitHubClient(await GitHubClient.resolveToken());
+} catch (e) {
+  if (!(e instanceof NoAuthError)) throw e;
 }
 
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
-createRoot(renderer).render(<App />);
+createRoot(renderer).render(client ? <App client={client} store={store} /> : <SetupScreen />);
