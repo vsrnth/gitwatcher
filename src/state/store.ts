@@ -2,7 +2,6 @@ import type { Feed } from "../types";
 
 export type AppState = {
   activeFeed: Feed;
-  mode: "list" | "detail";
   selected: Partial<Record<Feed, number>>;
   listsVersion: number;
   lastPollAt: number | null;
@@ -13,7 +12,6 @@ export type AppState = {
 
 export type AppAction =
   | { type: "set_feed"; feed: Feed }
-  | { type: "mode"; mode: "list" | "detail" }
   | { type: "move"; delta: number; len: number }
   | { type: "poll_done"; at: number; error: string | null }
   | { type: "bump_lists" }
@@ -23,7 +21,6 @@ export type AppAction =
 export function initialState(notifsOn: boolean): AppState {
   return {
     activeFeed: "review_requested",
-    mode: "list",
     selected: {},
     listsVersion: 0,
     lastPollAt: null,
@@ -42,8 +39,6 @@ export function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "set_feed":
       return { ...state, activeFeed: action.feed };
-    case "mode":
-      return { ...state, mode: action.mode };
     case "move": {
       const current = state.selected[state.activeFeed] ?? 0;
       return {

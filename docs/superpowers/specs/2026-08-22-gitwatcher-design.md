@@ -174,41 +174,39 @@ No token found -> full-screen setup message: run `gh auth login` or export `GH_T
 
 ## UI
 
-Two modes: list mode (feed tabs + PR list focused) and detail mode (scrollbox reader).
+Two panes side by side at all times: the feed list on the left (~55% width) and a
+conversation reader for the current selection on the right; moving the selection swaps
+the reader's content.
 
 ```
-┌ gitwatcher ──────────────────────────────────────────────────────────────────┐
-│ [Review requested 3] [Mentions 1] [My PRs 5] [Involves 12]                   │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ● owner/repo#123  feat: retry transient 5xx      @alice    2h    (4)        │
-│   owner/repo#77   fix: off-by-one in parser      @bob      1d    (2)        │
-│ …                                                                            │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ owner/repo#123 — feat: retry transient 5xx                    (detail mode) │
-│ @alice opened 2h ago                                                        │
-│ Retries transient 5xx responses with exponential backoff…                   │
-│ ── @bob commented 1h ago ────────────────────────                           │
-│ Looks good, nit on the timeout constant                                     │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ updated 42s ago · api 4987/5000 · bell on · j/k move · enter open · o web   │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌ gitwatcher ─────────────────────────────────────────                      updated 42s ago┐
+│ Review requested·3  Mentions·1  Mine·5  Involves·12 │ #123 o/r                          │
+│ ▸ owner/repo                                   2/3  │ feat: retry transient 5xx         │
+│ ● #123 feat: retry transient 5xx   @alice  2h  (4)  │ ── @alice · body · 2026-… ──      │
+│   #77 fix: off-by-one in parser    @bob    1d  (2)  │ Retries transient 5xx responses…  │
+│                                                     │ ── @bob · comment · … ──          │
+│                                                     │ Looks good, nit on timeout        │
+│ j/k move · enter open · o web · r refresh · notify:on · api 4987                        │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-List rows: unread dot (`●`), `repo#number`, title, author, relative age, comment count;
-rows sourced from the review-requested feed additionally show `[review]`.
+List pane: unread dot (`●`), blue `#number`, title, right-aligned `@author age (comments)`;
+rows grouped under green repo headers with seen/total counts; the selected row is
+highlighted across the full pane width. Header bar carries the brand and poll freshness.
+Detail pane: `#number repo` header, bold title, error strip on fetch failure, then
+timeline entries as colored section separators around markdown bodies.
 
 Keybinds:
 
-| Key            | List mode            | Detail mode        |
-|----------------|----------------------|--------------------|
-| `←`/`→`, `1-4` | switch feed          | switch feed        |
-| `j/k`, `↑/↓`   | move selection       | scroll reader      |
-| `enter`        | open detail          | close to list      |
-| `esc`          | quit                 | back to list       |
-| `q`            | quit                 | back to list       |
-| `r`            | refresh now          | refresh now        |
-| `o`            | open PR in browser   | open PR in browser |
-| `n`            | toggle notifications | toggle notifications|
+| Key                  | Effect                                   |
+|----------------------|------------------------------------------|
+| `←`/`→`, `1-4`       | switch feed                              |
+| `j/k`, `↑/↓`         | move selection (reader follows)          |
+| `ctrl+d`/`ctrl+u`, `pgdn`/`pgup` | scroll the reader            |
+| `enter`, `o`         | open PR in browser                       |
+| `r`                  | refresh now                              |
+| `n`                  | toggle notifications                     |
+| `q`, `esc`           | quit                                     |
 
 Markdown in bodies/comments renders as plain text: code fences preserved verbatim,
 inline markup stripped to its text content, images replaced by `[image]`.

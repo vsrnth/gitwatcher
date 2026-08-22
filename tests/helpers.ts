@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { GitHubClient } from "../src/github/client";
 import { Store } from "../src/db/store";
 import type { Feed, PRSummary } from "../src/types";
 
@@ -24,4 +25,50 @@ export function pr(over: Partial<PRSummary>): PRSummary {
 
 export function seedRows(store: Store, feed: Feed, rows: PRSummary[]) {
   store.replaceFeed(feed, rows);
+}
+
+// A GitHubClient serving search results for `rows` and generic conversations,
+// so the app's polling sweep keeps the seeded feed membership intact.
+export function fakeGitHubClient(rows: PRSummary[]): GitHubClient {
+  return {
+    api: async (path: string) => {
+      if (path.startsWith("/search/issues")) {
+        return {
+          items: rows.map((r) => ({
+            number: r.number,
+            title: r.title,
+            user: { login: r.author },
+            comments: r.comments,
+            html_url: r.htmlUrl,
+            created_at: r.createdAt,
+            updated_at: r.updatedAt,
+            repository_url: `https://api.github.com/repos/${r.repo}`,
+            pull_request: {},
+          })),
+        };
+      }
+      if (path.endsWith("/reviews")) return [];
+      if (path.includes("/comments")) {
+        const m = path.match(/\/issues\/(\d+)\//);
+        return [
+          {
+            id: 2,
+            user: { login: "finn" },
+            body: `remark on #${m?.[1]}`,
+            created_at: "2026-02-02T00:00:00Z",
+          },
+        ];
+      }
+      const m = path.match(/\/pulls\/(\d+)/);
+      const num = Number(m?.[1] ?? 0);
+      const row = rows.find((r) => r.number === num);
+      return {
+        user: { login: row?.author ?? "op" },
+        body: `root body of #${num}`,
+        created_at: row?.createdAt ?? "2026-01-01T00:00:00Z",
+        updated_at: row?.updatedAt ?? "2026-01-02T00:00:00Z",
+      };
+    },
+    rateLimit: { remaining: 5000, resetEpochSec: Math.floor(Date.now() / 1000) + 3600 },
+  } as unknown as GitHubClient;
 }

@@ -1,5 +1,6 @@
 import { FEEDS, type Feed } from "../types";
 import type { Store } from "../db/store";
+import { C } from "./theme";
 
 const LABELS: Record<Feed, string> = {
   review_requested: "Review requested",
@@ -15,18 +16,22 @@ export function FeedTabs(props: {
   onSelect(f: Feed): void;
 }) {
   return (
-    <box style={{ flexDirection: "row", gap: 2 }}>
+    <box style={{ flexDirection: "row", gap: 1 }}>
       {FEEDS.map((feed) => {
         const active = feed === props.active;
         return (
           <box
             key={feed}
-            style={{ backgroundColor: active ? "#334455" : undefined }}
+            style={{
+              backgroundColor: active ? "#1f3a52" : undefined,
+              paddingLeft: 1,
+              paddingRight: 1,
+            }}
           >
             <text
-              fg={active ? "#ffffff" : "#888888"}
+              fg={active ? "#ffffff" : C.dim}
               attributes={active ? 1 : undefined}
-              content={`[${LABELS[feed]} ${props.store.unreadCount(feed)}]`}
+              content={`${LABELS[feed]}·${props.store.unreadCount(feed)}`}
             />
           </box>
         );

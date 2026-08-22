@@ -42,6 +42,7 @@ function detailProps() {
     entries: ENTRIES,
     loading: false,
     error: null,
+    width: 100,
   };
 }
 
@@ -55,7 +56,9 @@ test("PRDetail renders header line and separators with authors and kinds", async
   const setup = await renderDetailNode(<PRDetail {...detailProps()} />);
   const frame = await setup.waitForFrame((f) => f.includes("carol · review"));
 
-  expect(frame).toContain("o/r#42 — Fix the widget thing");
+  expect(frame).toContain("#42");
+  expect(frame).toContain("o/r");
+  expect(frame).toContain("Fix the widget thing");
   expect(frame).toContain("── alice · body · 2026-01-01T00:00:00Z");
   expect(frame).toContain("── OP · comment · 2026-01-02T00:00:00Z");
   expect(frame).toContain("── carol · review · 2026-01-03T00:00:00Z");
@@ -78,7 +81,8 @@ test("PRDetail shows loading line while loading", async () => {
   );
   const frame = await setup.waitForFrame((f) => f.includes("loading conversation"));
   expect(frame).toContain("loading conversation…");
-  expect(frame).toContain("o/r#42 — Fix the widget thing");
+  expect(frame).toContain("#42");
+  expect(frame).toContain("Fix the widget thing");
 });
 
 test("PRDetail shows error strip on failure", async () => {

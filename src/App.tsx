@@ -9,10 +9,12 @@ import { notificationsEnabled, toggleNotifications } from "./notify";
 import { POLL_INTERVAL_MS } from "./config";
 import { FEEDS, type Feed, type PRRow, type TimelineEntry } from "./types";
 import { initialState, reducer } from "./state/store";
+import { Header } from "./ui/Header";
 import { FeedTabs } from "./ui/FeedTabs";
 import { PRList } from "./ui/PRList";
 import { PRDetail } from "./ui/PRDetail";
 import { StatusBar } from "./ui/StatusBar";
+import { C } from "./ui/theme";
 
 type DetailTarget = {
   repo: string;
@@ -27,45 +29,45 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   );
   const renderer = useRenderer();
 
-  const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const rows: PRRow[] = props.store.feedPRs(state.activeFeed);
   const selectedIndex = state.selected[state.activeFeed] ?? 0;
+  const selectedRow = rows[selectedIndex] ?? null;
 
   // Mirrors consumed inside the useKeyboard callback to avoid stale closures.
   const stateRef = useRef(state);
   stateRef.current = state;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const detailRef = useRef(detail);
-  detailRef.current = detail;
-  // Synchronous mirror of the open detail target: updated in openDetail/closeDetail
-  // so late async results can be dropped without waiting for a re-render.
-  const openTargetRef = useRef<DetailTarget | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  // Synchronous mirror of the loaded target: updated when a load starts so late
+  // async results can be dropped without waiting for a re-render.
+  const loadedTargetRef = useRef<string | null>(null);
+
+  const totalWidth = renderer.width;
+  const listWidth = Math.max(32, Math.floor(totalWidth * 0.55));
+  const detailWidth = totalWidth - listWidth - 1;
 
   function selectFeed(feed: Feed): void {
     dispatch({ type: "set_feed", feed });
-    dispatch({ type: "mode", mode: "list" });
   }
 
-  async function openDetail(target: DetailTarget): Promise<void> {
-    openTargetRef.current = target;
-    setDetail(target);
+  async function loadDetail(target: DetailTarget): Promise<void> {
+    const key = `${target.repo}#${target.number}`;
+    loadedTargetRef.current = key;
     setEntries([]);
     setDetailError(null);
     setDetailLoading(true);
-    dispatch({ type: "mode", mode: "detail" });
     try {
       const cached = props.store.cachedTimeline(target.repo, target.number);
       let loaded = cached.entries;
       if (!cached.fresh && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
-        // Another open (or a close) superseded this one: drop the late result.
-        if (openTargetRef.current !== target) return;
+        // Another selection superseded this one: drop the late result.
+        if (loadedTargetRef.current !== key) return;
         props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body);
         loaded = conv.entries;
       }
@@ -73,20 +75,35 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
       props.store.markSeen(target.repo, target.number);
       dispatch({ type: "bump_lists" });
     } catch (e) {
-      if (openTargetRef.current === target) {
+      if (loadedTargetRef.current === key) {
         setDetailError(e instanceof Error ? e.message : String(e));
       }
     } finally {
-      if (openTargetRef.current === target) setDetailLoading(false);
+      if (loadedTargetRef.current === key) setDetailLoading(false);
     }
   }
-  function closeDetail(): void {
-    openTargetRef.current = null;
-    setDetail(null);
-    setEntries([]);
-    setDetailError(null);
-    dispatch({ type: "mode", mode: "list" });
-  }
+
+  const rowKey = selectedRow ? `${selectedRow.repo}#${selectedRow.number}` : null;
+  const rowRef = useRef(selectedRow);
+  rowRef.current = selectedRow;
+
+  useEffect(() => {
+    if (!rowKey || !rowRef.current) return;
+    detailScrollRef.current?.scrollTo?.(0);
+    void loadDetail(rowRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowKey]);
+
+  useEffect(() => {
+    if (props.client === null) return;
+    void runSweep(true);
+    const timer = setInterval(() => {
+      if (autoPollDelayMs(props.client!) > 0) return;
+      void runSweep(false);
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function runSweep(suppressNotify: boolean): Promise<void> {
     if (props.client === null) return;
@@ -101,20 +118,9 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     }
   }
 
-  useEffect(() => {
-    if (props.client === null) return;
-    void runSweep(true);
-    const timer = setInterval(() => {
-      if (autoPollDelayMs(props.client!) > 0) return;
-      void runSweep(false);
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   function openInBrowser(): void {
     const url =
-      detailRef.current?.htmlUrl ??
+      rowRef.current?.htmlUrl ??
       rowsRef.current[(stateRef.current.selected[stateRef.current.activeFeed] ?? 0)]?.htmlUrl;
     if (!url) return;
     try {
@@ -126,10 +132,9 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
 
   useKeyboard((key) => {
     const st = stateRef.current;
-    const currentRows = rowsRef.current;
-    const len = currentRows.length;
+    const len = rowsRef.current.length;
 
-    if (key.name >= "1" && key.name <= "4" && key.name.length === 1) {
+    if (key.name >= "1" && key.name <= "4" && key.name.length === 1 && !key.ctrl) {
       selectFeed(FEEDS[Number(key.name) - 1]);
       return;
     }
@@ -142,31 +147,34 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
         return;
       case "j":
       case "down":
-        if (st.mode === "detail") detailScrollRef.current?.scrollBy(5);
-        else dispatch({ type: "move", delta: 1, len });
+        dispatch({ type: "move", delta: 1, len });
         return;
       case "k":
       case "up":
-        if (st.mode === "detail") detailScrollRef.current?.scrollBy(-5);
-        else dispatch({ type: "move", delta: -1, len });
+        dispatch({ type: "move", delta: -1, len });
         return;
-      case "return":
-        if (st.mode === "detail") closeDetail();
-        else {
-          const row = currentRows[st.selected[st.activeFeed] ?? 0];
-          if (row) void openDetail(row);
-        }
+      case "d":
+        if (key.ctrl) detailScrollRef.current?.scrollBy(10);
+        return;
+      case "u":
+        if (key.ctrl) detailScrollRef.current?.scrollBy(-10);
+        return;
+      case "pagedown":
+        detailScrollRef.current?.scrollBy(10);
+        return;
+      case "pageup":
+        detailScrollRef.current?.scrollBy(-10);
         return;
       case "escape":
       case "q":
-        if (st.mode === "detail") closeDetail();
-        else renderer.destroy();
+        renderer.destroy();
+        return;
+      case "return":
+      case "o":
+        openInBrowser();
         return;
       case "r":
         void runSweep(false);
-        return;
-      case "o":
-        openInBrowser();
         return;
       case "n":
         void toggleNotifications(props.store).then(() => dispatch({ type: "toggle_notifs" }));
@@ -178,28 +186,41 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
 
   return (
     <box style={{ flexDirection: "column", flexGrow: 1 }}>
-      <FeedTabs
-        store={props.store}
-        active={state.activeFeed}
-        listsVersion={state.listsVersion}
-        onSelect={selectFeed}
-      />
-      {state.mode === "detail" && detail !== null ? (
-        <PRDetail
-          repo={detail.repo}
-          number={detail.number}
-          title={detail.title}
-          htmlUrl={detail.htmlUrl}
-          entries={entries}
-          loading={detailLoading}
-          error={detailError}
-          scrollRef={detailScrollRef}
-        />
-      ) : (
-        <PRList rows={rows} selectedIndex={selectedIndex} />
-      )}
+      <Header width={totalWidth} lastPollAt={state.lastPollAt} />
+      <box style={{ flexDirection: "row", flexGrow: 1 }}>
+        <box style={{ flexDirection: "column", flexShrink: 0, width: listWidth }}>
+          <FeedTabs
+            store={props.store}
+            active={state.activeFeed}
+            listsVersion={state.listsVersion}
+            onSelect={selectFeed}
+          />
+          <scrollbox style={{ flexGrow: 1, flexDirection: "column" }}>
+            <PRList rows={rows} selectedIndex={selectedIndex} width={listWidth} />
+          </scrollbox>
+        </box>
+        <box style={{ width: 1, backgroundColor: "#30363d", flexShrink: 0 }} />
+        <box style={{ flexGrow: 1 }}>
+          {selectedRow ? (
+            <PRDetail
+              repo={selectedRow.repo}
+              number={selectedRow.number}
+              title={selectedRow.title}
+              htmlUrl={selectedRow.htmlUrl}
+              entries={entries}
+              loading={detailLoading}
+              error={detailError}
+              width={detailWidth}
+              scrollRef={detailScrollRef}
+            />
+          ) : (
+            <box style={{ paddingLeft: 2 }}>
+              <text fg={C.dimmer} content="no pull request selected" />
+            </box>
+          )}
+        </box>
+      </box>
       <StatusBar
-        lastPollAt={state.lastPollAt}
         rateRemaining={rateRemaining}
         notifsOn={state.notifsOn}
         sweeping={state.sweeping}

@@ -29,7 +29,6 @@ describe("reducer", () => {
 
   test("initial state", () => {
     expect(s0.activeFeed).toBe("review_requested");
-    expect(s0.mode).toBe("list");
     expect(s0.selected).toEqual({});
     expect(s0.listsVersion).toBe(0);
     expect(s0.lastPollAt).toBeNull();
@@ -64,12 +63,10 @@ describe("reducer", () => {
     expect(s.selected.mentions).toBe(1);
   });
 
-  test("set_feed keeps mode and preserves selection map", () => {
+  test("set_feed preserves selection map", () => {
     let s = s0;
-    s = reducer(s, { type: "mode", mode: "detail" });
     s = reducer(s, { type: "move", delta: 7, len: 20 });
     s = reducer(s, { type: "set_feed", feed: "involves" });
-    expect(s.mode).toBe("detail");
     expect(s.selected.review_requested).toBe(7);
     expect(s.activeFeed).toBe("involves");
   });

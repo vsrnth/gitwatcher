@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { FeedTabs } from "../src/ui/FeedTabs";
+import { Header } from "../src/ui/Header";
 import { PRList } from "../src/ui/PRList";
 import { StatusBar } from "../src/ui/StatusBar";
 import { SetupScreen } from "../src/ui/SetupScreen";
@@ -32,7 +33,7 @@ test("FeedTabs shows all four labels with unread counts, active highlighted", as
   for (const label of ["Review requested", "Mentions", "Mine", "Involves"]) {
     expect(frame).toContain(label);
   }
-  expect(frame).toContain("2");
+  expect(frame).toContain("·2");
 });
 
 test("FeedTabs active highlight differs between feeds", async () => {
@@ -59,7 +60,19 @@ test("FeedTabs active highlight differs between feeds", async () => {
   expect(spansA).not.toBe(spansB);
 });
 
-test("PRList renders row format with unread marker and selection highlight", async () => {
+test("Header shows brand and updated freshness", async () => {
+  const now = Date.now();
+  const frame = await render(<Header width={80} lastPollAt={now} />, 1);
+  expect(frame).toContain("gitwatcher");
+  expect(frame).toContain("updated");
+});
+
+test("Header shows not synced before first poll", async () => {
+  const frame = await render(<Header width={80} lastPollAt={null} />, 1);
+  expect(frame).toContain("not synced");
+});
+
+test("PRList groups by repo with unread markers and selection highlight", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
   seedRows(store, "mine", [
@@ -71,35 +84,42 @@ test("PRList renders row format with unread marker and selection highlight", asy
   expect(rows[0]!.unread).toBe(true);
   expect(rows[1]!.unread).toBe(false);
 
-  const frame = await render(<PRList rows={rows} selectedIndex={0} />, 4);
-  expect(frame).toContain("* o/r#1");
-  expect(frame).not.toContain("* o/r#2");
-  expect(frame).toContain("o/r#2");
-  expect(frame).toContain("First change");
+  const frame = await render(<PRList rows={rows} selectedIndex={0} width={80} />, 4);
+  // repo group header with seen/total counts
+  expect(frame).toContain("▸ o/r");
+  expect(frame).toContain("1/2");
+  const lines = frame.split("\n");
+  const rowLine = (needle: string) => lines.find((l) => l.includes(needle)) ?? "";
+  // unread row carries the dot; read row does not
+  expect(rowLine("#1 First")).toContain("●");
+  expect(rowLine("#2 Second")).not.toContain("●");
 
-  const setup = await testRender(<PRList rows={rows} selectedIndex={0} />, { width: 80, height: 4 });
+  const setup = await testRender(<PRList rows={rows} selectedIndex={0} width={80} />, {
+    width: 80,
+    height: 4,
+  });
   cleanups.push(() => setup.renderer.destroy());
   await setup.renderOnce();
-  const lines = setup.captureSpans().lines;
-  const bgOf = (lineIndex: number) => lines[lineIndex]?.spans[0]?.bg?.buffer;
-  expect(Array.from(bgOf(0) ?? [])).toEqual([51, 68, 85, 255]);
-  expect(Array.from(bgOf(1) ?? [])).not.toEqual([51, 68, 85, 255]);
+  const spansLines = setup.captureSpans().lines;
+  const bgOf = (lineIndex: number) => spansLines[lineIndex]?.spans[0]?.bg?.buffer;
+  // line 0 is the repo header; line 1 is the selected data row
+  const selBg = bgOf(1);
+  expect(Array.from(selBg ?? [])).toEqual([41, 49, 52, 255]);
+  expect(Array.from(bgOf(2) ?? [])).not.toEqual([41, 49, 52, 255]);
 });
-test("StatusBar shows keybinding hints, notify state, api budget, updated freshness, error", async () => {
-  const now = Date.now();
+
+test("StatusBar shows keybinding hints, notify state, api budget, error", async () => {
   const frame = await render(
-    <StatusBar lastPollAt={now} rateRemaining={12} notifsOn={true} sweeping={false} error={null} />,
+    <StatusBar rateRemaining={12} notifsOn={true} sweeping={false} error={null} />,
     1,
   );
   expect(frame).toContain("r refresh");
   expect(frame).toContain("enter open");
-  expect(frame).toContain("o web");
-  expect(frame).toContain("n notify:on");
-  expect(frame).toContain("updated");
+  expect(frame).toContain("notify:on");
   expect(frame).toContain("api 12");
 
   const errFrame = await render(
-    <StatusBar lastPollAt={now} rateRemaining={null} notifsOn={false} sweeping={false} error="boom" />,
+    <StatusBar rateRemaining={null} notifsOn={false} sweeping={false} error="boom" />,
     1,
   );
   expect(errFrame).toContain("notify:off");
