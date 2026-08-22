@@ -5,7 +5,7 @@ import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation } from "./github/pr";
 import { autoPollDelayMs, sweep } from "./poller";
-import { toggleNotifications } from "./notify";
+import { notificationsEnabled, toggleNotifications } from "./notify";
 import { POLL_INTERVAL_MS } from "./config";
 import { FEEDS, type Feed, type PRRow, type TimelineEntry } from "./types";
 import { initialState, reducer } from "./state/store";
@@ -22,7 +22,9 @@ type DetailTarget = {
 };
 
 export function App(props: { client: GitHubClient | null; store: Store }) {
-  const [state, dispatch] = useReducer(reducer, undefined, initialState);
+  const [state, dispatch] = useReducer(reducer, undefined, () =>
+    initialState(notificationsEnabled(props.store)),
+  );
   const renderer = useRenderer();
 
   const [detail, setDetail] = useState<DetailTarget | null>(null);
@@ -40,6 +42,9 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   rowsRef.current = rows;
   const detailRef = useRef(detail);
   detailRef.current = detail;
+  // Synchronous mirror of the open detail target: updated in openDetail/closeDetail
+  // so late async results can be dropped without waiting for a re-render.
+  const openTargetRef = useRef<DetailTarget | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
 
   function selectFeed(feed: Feed): void {
@@ -48,6 +53,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   }
 
   async function openDetail(target: DetailTarget): Promise<void> {
+    openTargetRef.current = target;
     setDetail(target);
     setEntries([]);
     setDetailError(null);
@@ -58,20 +64,24 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
       let loaded = cached.entries;
       if (!cached.fresh && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
+        // Another open (or a close) superseded this one: drop the late result.
+        if (openTargetRef.current !== target) return;
         props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body);
         loaded = conv.entries;
       }
       setEntries(loaded);
-    } catch (e) {
-      setDetailError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setDetailLoading(false);
       props.store.markSeen(target.repo, target.number);
       dispatch({ type: "bump_lists" });
+    } catch (e) {
+      if (openTargetRef.current === target) {
+        setDetailError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      if (openTargetRef.current === target) setDetailLoading(false);
     }
   }
-
   function closeDetail(): void {
+    openTargetRef.current = null;
     setDetail(null);
     setEntries([]);
     setDetailError(null);

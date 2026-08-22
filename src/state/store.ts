@@ -20,7 +20,7 @@ export type AppAction =
   | { type: "sweeping"; sweeping: boolean }
   | { type: "toggle_notifs" };
 
-export function initialState(): AppState {
+export function initialState(notifsOn: boolean): AppState {
   return {
     activeFeed: "review_requested",
     mode: "list",
@@ -28,7 +28,7 @@ export function initialState(): AppState {
     listsVersion: 0,
     lastPollAt: null,
     error: null,
-    notifsOn: true,
+    notifsOn,
     sweeping: false,
   };
 }

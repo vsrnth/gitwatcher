@@ -25,7 +25,7 @@ describe("clampIndex", () => {
 });
 
 describe("reducer", () => {
-  const s0 = initialState();
+  const s0 = initialState(true);
 
   test("initial state", () => {
     expect(s0.activeFeed).toBe("review_requested");
@@ -100,6 +100,11 @@ describe("reducer", () => {
     expect(s.sweeping).toBe(true);
     s = reducer(s, { type: "sweeping", sweeping: false });
     expect(s.sweeping).toBe(false);
+  });
+
+  test("initialState reflects persisted notification preference", () => {
+    expect(initialState(false).notifsOn).toBe(false);
+    expect(initialState(true).notifsOn).toBe(true);
   });
 });
 
