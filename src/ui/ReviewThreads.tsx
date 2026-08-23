@@ -1,6 +1,7 @@
 import { TextAttributes } from "@opentui/core";
 import type { ReviewComment, ReviewThread } from "../github/reviewThreads";
 import { commentTarget, parseCommentDiff } from "../github/reviewThreads";
+import { renderLinkedMarkdownNode } from "./markdownLinks";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { C, truncate } from "./theme";
 
@@ -89,7 +90,11 @@ function DiffHunk(props: { comment: ReviewComment; width: number }) {
 function CommentBody(props: { comment: ReviewComment; width: number }) {
   return (
     <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 4, paddingRight: 1 }}>
-      <markdown content={props.comment.body || "(empty comment)"} syntaxStyle={MARKDOWN_SYNTAX_STYLE} />
+      <markdown
+        content={props.comment.body || "(empty comment)"}
+        syntaxStyle={MARKDOWN_SYNTAX_STYLE}
+        renderNode={renderLinkedMarkdownNode}
+      />
     </box>
   );
 }

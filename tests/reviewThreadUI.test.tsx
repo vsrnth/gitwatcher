@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { CodeRenderable } from "@opentui/core";
+import { CodeRenderable, type TextChunk } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { normalizeReviewComment, groupReviewThreads, type PullReviewCommentDto } from "../src/github/reviewThreads";
 import { ReviewThreads } from "../src/ui/ReviewThreads";
@@ -140,4 +140,15 @@ test("wraps comment markdown instead of flattening it into the hunk", async () =
   expect(markdown?.content).toContain("markdown");
   expect(markdown?.wrapMode).toBe("word");
   expect(markdown?.syntaxStyle).toBe(MARKDOWN_SYNTAX_STYLE);
+  expect(markdown?.onChunks).toBeFunction();
+  const linked = await markdown!.onChunks!(
+    [{ __isChunk: true, text: "See https://example.com/review." } as TextChunk],
+    {
+      content: markdown!.content,
+      filetype: "markdown",
+      syntaxStyle: MARKDOWN_SYNTAX_STYLE,
+      highlights: [],
+    },
+  );
+  expect(linked?.find((chunk) => chunk.link)?.link).toEqual({ url: "https://example.com/review" });
 });

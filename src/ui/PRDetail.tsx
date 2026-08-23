@@ -1,11 +1,10 @@
-import { CodeRenderable, RGBA, TextAttributes } from "@opentui/core";
-import type { MarkdownOptions } from "@opentui/core";
+import { TextAttributes } from "@opentui/core";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { RefObject } from "react";
 import type { TimelineEntry, TimelineEntryKind } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
-import { styleLinkedChunks } from "./markdownLinks";
+import { renderLinkedMarkdownNode } from "./markdownLinks";
 import { ReviewThreads } from "./ReviewThreads";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { C, truncate } from "./theme";
@@ -24,7 +23,6 @@ const KIND_MARKER: Record<TimelineEntryKind, string> = {
 
 const DETAIL_META = "#d7c5a1";
 const DETAIL_SEPARATOR = "#6f685d";
-const LINK_COLOR = RGBA.fromHex(C.blue);
 
 type ReviewPresentation = { state: string; body: string };
 
@@ -43,19 +41,6 @@ function entryHeader(entry: TimelineEntry, review: ReviewPresentation | null): s
   const kind = review === null ? entry.kind : `review (${review.state})`;
   return `${who} · ${kind} · ${entry.submittedAt}`;
 }
-
-const wrapMarkdownNode: NonNullable<MarkdownOptions["renderNode"]> = (_token, context) => {
-  const renderable = context.defaultRender();
-  if (renderable instanceof CodeRenderable) {
-    renderable.wrapMode = "word";
-    const detectLinks = renderable.onChunks;
-    renderable.onChunks = async (chunks, chunkContext) => {
-      const linked = detectLinks ? await detectLinks(chunks, chunkContext) : chunks;
-      return styleLinkedChunks(linked ?? chunks, LINK_COLOR);
-    };
-  }
-  return renderable;
-};
 
 export function PRDetail(props: {
   repo: string;
@@ -95,7 +80,7 @@ export function PRDetail(props: {
         </box>
         {body.trim().length > 0 && (
           <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>
-            <markdown content={body} syntaxStyle={MARKDOWN_SYNTAX_STYLE} renderNode={wrapMarkdownNode} />
+            <markdown content={body} syntaxStyle={MARKDOWN_SYNTAX_STYLE} renderNode={renderLinkedMarkdownNode} />
           </box>
         )}
       </box>
