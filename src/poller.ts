@@ -1,5 +1,6 @@
 import type { GitHubClient } from "./github/client";
 import { fetchFeed } from "./github/search";
+import type { GitWatcherConfig } from "./config";
 import type { Store } from "./db/store";
 import { FEEDS, type Feed, type FeedDelta } from "./types";
 import { notifyDeltas } from "./notify";
@@ -15,7 +16,7 @@ export type SweepResult = {
 export async function sweep(
   client: GitHubClient,
   store: Store,
-  opts?: { suppressNotify?: boolean; fetchFeedImpl?: FetchFeedFn },
+  opts?: { suppressNotify?: boolean; fetchFeedImpl?: FetchFeedFn; config?: GitWatcherConfig },
 ): Promise<SweepResult> {
   const impl = opts?.fetchFeedImpl ?? fetchFeed;
   const deltas: Partial<Record<Feed, FeedDelta>> = {};
@@ -24,7 +25,7 @@ export async function sweep(
   await Promise.all(
     FEEDS.map(async (feed) => {
       try {
-        const items = await impl(client, feed);
+        const items = await impl(client, feed, opts?.config);
         deltas[feed] = store.replaceFeed(feed, items);
         store.setMeta(`poll:${feed}:at`, String(Date.now()));
       } catch (e) {

@@ -32,6 +32,9 @@ export function seedRows(store: Store, feed: Feed, rows: PRSummary[]) {
 export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClient {
   return {
     api: async (path: string) => {
+      if (path.startsWith("/user/repos")) {
+        return [...new Set(rows.map((row) => row.repo))].map((full_name) => ({ full_name }));
+      }
       if (path.startsWith("/search/issues")) {
         return {
           items: rows.map((r) => ({

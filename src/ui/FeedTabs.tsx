@@ -5,10 +5,11 @@ import { C } from "./theme";
 import { SectionTitle } from "./primitives";
 
 const LABELS: Record<Feed, string> = {
-  review_requested: "Review requested",
+  review_requested: "Review",
   mentions: "Mentions",
   mine: "Mine",
   involves: "Involves",
+  all: "All",
 };
 
 export function FeedTabs(props: {

@@ -21,6 +21,7 @@ const EMPTY_HINTS: Record<Feed, string> = {
   mentions: "no mentions",
   mine: "no pull requests authored by you",
   involves: "no pull requests involving you",
+  all: "no open pull requests in accessible repositories",
 };
 
 export function PRList(props: {

@@ -3,8 +3,8 @@ import { FEEDS } from "../src/types";
 import { dbPath } from "../src/paths";
 
 describe("contracts", () => {
-  test("four feeds in display order", () => {
-    expect([...FEEDS]).toEqual(["review_requested", "mentions", "mine", "involves"]);
+  test("five feeds in display order", () => {
+    expect([...FEEDS]).toEqual(["review_requested", "mentions", "mine", "involves", "all"]);
   });
   test("dbPath honors XDG_STATE_HOME", () => {
     expect(dbPath({ XDG_STATE_HOME: "/tmp/state" })).toBe("/tmp/state/gitwatcher/gitwatcher.db");

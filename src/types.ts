@@ -1,6 +1,6 @@
 import type { PRStack } from "./github/stack";
 
-export const FEEDS = ["review_requested", "mentions", "mine", "involves"] as const;
+export const FEEDS = ["review_requested", "mentions", "mine", "involves", "all"] as const;
 export type Feed = (typeof FEEDS)[number];
 export type PRSummary = {
   repo: string; number: number; title: string; author: string;

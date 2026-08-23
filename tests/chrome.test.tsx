@@ -21,7 +21,7 @@ async function render(node: React.ReactNode, height: number): Promise<string> {
   return setup.captureCharFrame();
 }
 
-test("FeedTabs shows all four labels with unread counts, active highlighted", async () => {
+test("FeedTabs shows all five labels with unread counts, active highlighted", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
   seedRows(store, "review_requested", [pr({ number: 1 }), pr({ number: 2 })]);
@@ -30,7 +30,7 @@ test("FeedTabs shows all four labels with unread counts, active highlighted", as
     <FeedTabs store={store} active="review_requested" listsVersion={0} onSelect={() => {}} />,
     3,
   );
-  for (const label of ["Review requested", "Mentions", "Mine", "Involves"]) {
+  for (const label of ["Review", "Mentions", "Mine", "Involves", "All"]) {
     expect(frame).toContain(label);
   }
   expect(frame).toContain("·2");
@@ -143,6 +143,7 @@ test("PRList shows a concise empty hint for each feed", async () => {
     mentions: "no mentions",
     mine: "no pull requests authored by you",
     involves: "no pull requests involving you",
+    all: "no open pull requests in accessible repositories",
   };
 
   for (const feed of Object.keys(hints) as Feed[]) {

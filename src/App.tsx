@@ -9,6 +9,7 @@ import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
 import { notificationsEnabled, toggleNotifications } from "./notify";
 import { POLL_INTERVAL_MS } from "./config";
+import type { GitWatcherConfig } from "./config";
 import { FEEDS, type Feed, type PRRow, type TimelineEntry } from "./types";
 import { initialState, reducer } from "./state/store";
 import { Header } from "./ui/Header";
@@ -34,7 +35,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function App(props: { client: GitHubClient | null; store: Store }) {
+export function App(props: { client: GitHubClient | null; store: Store; config?: GitWatcherConfig }) {
   const [state, dispatch] = useReducer(reducer, undefined, () =>
     initialState(notificationsEnabled(props.store)),
   );
@@ -168,7 +169,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     if (props.client === null) return;
     dispatch({ type: "sweeping", sweeping: true });
     try {
-      const result = await sweep(props.client, props.store, { suppressNotify });
+      const result = await sweep(props.client, props.store, { suppressNotify, config: props.config });
       const errors = Object.values(result.errors);
       dispatch({ type: "poll_done", at: Date.now(), error: errors.length ? errors.join("; ") : null });
       dispatch({ type: "bump_lists" });
@@ -233,7 +234,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     const st = stateRef.current;
     const len = rowsRef.current.length;
 
-    if (key.name >= "1" && key.name <= "4" && key.name.length === 1 && !key.ctrl) {
+    if (key.name >= "1" && key.name <= "5" && key.name.length === 1 && !key.ctrl) {
       selectFeed(FEEDS[Number(key.name) - 1]);
       return;
     }
