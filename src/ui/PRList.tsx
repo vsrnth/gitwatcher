@@ -10,6 +10,17 @@ function rightPart(r: PRRow, now: number): string {
   return `@${truncate(r.author, 12)} ${relTime(r.updatedAt, now)} (${r.comments})`;
 }
 
+function attentionText(row: PRRow): string {
+  const attention = row.attention;
+  if (!attention) return "";
+  const parts: string[] = [];
+  if (attention.failingCI) parts.push("CI failing");
+  if (attention.unresolvedThreads > 0) {
+    parts.push(`${attention.unresolvedThreads} thread${attention.unresolvedThreads === 1 ? "" : "s"}`);
+  }
+  return parts.join("+");
+}
+
 function repoColor(repo: string): string {
   let hash = 0;
   for (const char of repo) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -74,6 +85,7 @@ const EMPTY_HINTS: Record<Feed, string> = {
   mentions: "no mentions",
   mine: "no pull requests authored by you",
   involves: "no pull requests involving you",
+  unresolved: "no unresolved pull requests",
 };
 
 /** Keep repositories together while preserving first-seen repo and row order. */
@@ -120,7 +132,13 @@ export function PRList(props: {
   const stackWidth = 7;
   const hasStack = props.rows.some((row) => row.stack !== null && row.stack !== undefined);
   const stackColumns = hasStack ? stackWidth + 1 : 0;
-  const fixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
+  const baseFixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
+  const attentionRoom = Math.max(0, props.width - baseFixedWidth - 8 - 2);
+  const attentionWidth = props.feed === "unresolved" && attentionRoom >= 4
+    ? Math.min(20, attentionRoom, Math.max(0, ...props.rows.map((row) => displayWidth(attentionText(row)))))
+    : 0;
+  const attentionColumns = attentionWidth > 0 ? attentionWidth + 1 : 0;
+  const fixedWidth = baseFixedWidth + attentionColumns;
   const availableWidth = Math.max(1, props.width - fixedWidth - 2);
   const labelWidth = Math.min(
     30,
@@ -152,6 +170,7 @@ export function PRList(props: {
               const marker = row.unread ? "●" : "·";
               const number = fitCell(`#${row.number}`, numberWidth, "right");
               const stackBadge = row.stack ? `⛓${row.stack.position}/${row.stack.size}` : "";
+              const attention = attentionText(row);
               const badges = labelBadges(row.labels, labelWidth);
               const title = fitCell(row.title, titleWidth);
               const meta = fitCell(rightPart(row, now), metaWidth, "right");
@@ -178,6 +197,8 @@ export function PRList(props: {
                   <text selectable={false} content=" " />
                   {hasStack && <text selectable={false} fg={row.stack ? C.accent : C.dim} content={fitCell(stackBadge, stackWidth)} />}
                   {hasStack && <text selectable={false} content=" " />}
+                  {attentionWidth > 0 && <text selectable={false} fg={row.attention?.failingCI ? C.red : C.accent} content={fitCell(attention, attentionWidth)} />}
+                  {attentionWidth > 0 && <text selectable={false} content=" " />}
                   <text selectable={false} fg={selected ? C.selFg : row.unread ? C.fg : C.dim} attributes={selected ? TextAttributes.BOLD : undefined} content={title} />
                   {labelWidth > 0 && <text selectable={false} content=" " />}
                   {labelWidth > 0 && <box style={{ width: labelWidth, height: 1, flexShrink: 0 }}><text selectable={false}>{badges.map((badge, badgeIndex) => {

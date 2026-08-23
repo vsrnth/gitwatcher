@@ -2,7 +2,7 @@ import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
-import { FEEDS, type Feed, type FeedDelta, type PRLabel, type PRRow, type PRSummary, type TimelineEntry } from "../types";
+import { FEEDS, type Feed, type FeedDelta, type PRAttention, type PRLabel, type PRRow, type PRSummary, type TimelineEntry } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 
@@ -25,6 +25,21 @@ function parseStoredLabels(raw: string | null): PRLabel[] {
   }
 }
 
+function parseStoredAttention(raw: string | null): PRAttention | undefined {
+  if (!raw) return undefined;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object") return undefined;
+    const attention = value as { unresolvedThreads?: unknown; failingCI?: unknown };
+    if (!Number.isInteger(attention.unresolvedThreads) || Number(attention.unresolvedThreads) < 0 || typeof attention.failingCI !== "boolean") {
+      return undefined;
+    }
+    return { unresolvedThreads: Number(attention.unresolvedThreads), failingCI: attention.failingCI };
+  } catch {
+    return undefined;
+  }
+}
+
 type PrRecord = {
   repo: string;
   number: number;
@@ -36,6 +51,7 @@ type PrRecord = {
   created_at: string;
   updated_at: string;
   labels_json: string | null;
+  attention_json: string | null;
   seen_at: string | null;
   detail_updated_at: string | null;
 };
@@ -54,12 +70,13 @@ export class Store {
   private constructor(db: Database) {
     this.db = db;
     this.upsertPr = db.query(`
-      INSERT INTO prs (repo, number, title, author, comments, html_url, created_at, updated_at, labels_json)
-      VALUES ($repo, $number, $title, $author, $comments, $htmlUrl, $createdAt, $updatedAt, $labelsJson)
+      INSERT INTO prs (repo, number, title, author, comments, html_url, created_at, updated_at, labels_json, attention_json)
+      VALUES ($repo, $number, $title, $author, $comments, $htmlUrl, $createdAt, $updatedAt, $labelsJson, $attentionJson)
       ON CONFLICT(repo, number) DO UPDATE SET
         title = $title, author = $author, comments = $comments,
         html_url = $htmlUrl, created_at = $createdAt, updated_at = $updatedAt,
-        labels_json = $labelsJson
+        labels_json = $labelsJson,
+        attention_json = COALESCE($attentionJson, attention_json)
     `);
     this.insertFeedMembership = db.query("INSERT OR IGNORE INTO pr_feeds (feed, repo, number) VALUES (?, ?, ?)");
     this.clearFeedMemberships = db.query("DELETE FROM pr_feeds WHERE feed = ?");
@@ -188,6 +205,7 @@ export class Store {
           $createdAt: item.createdAt,
           $updatedAt: item.updatedAt,
           $labelsJson: JSON.stringify(item.labels),
+          $attentionJson: item.attention === undefined ? null : JSON.stringify(item.attention),
         });
         if (item.stack !== undefined) {
           this.setMetaStmt.run(this.stackMetaKey(item.repo, item.number), item.stack === null ? "" : JSON.stringify(item.stack));
@@ -213,6 +231,7 @@ export class Store {
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       labels: parseStoredLabels(r.labels_json),
+      attention: parseStoredAttention(r.attention_json),
       unread: r.seen_at === null || r.updated_at > r.seen_at,
       feeds: this.prFeeds.all(r.repo, r.number).map((f) => f.feed as Feed),
       stack: this.cachedStack(r.repo, r.number),

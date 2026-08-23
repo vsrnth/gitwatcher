@@ -21,7 +21,7 @@ async function render(node: React.ReactNode, height: number): Promise<string> {
   return setup.captureCharFrame();
 }
 
-test("FeedTabs shows all four labels with unread counts, active highlighted", async () => {
+test("FeedTabs shows all five labels with unread counts, active highlighted", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
   seedRows(store, "review_requested", [pr({ number: 1 }), pr({ number: 2 })]);
@@ -30,7 +30,7 @@ test("FeedTabs shows all four labels with unread counts, active highlighted", as
     <FeedTabs store={store} active="review_requested" listsVersion={0} onSelect={() => {}} />,
     3,
   );
-  for (const label of ["Review", "Mentions", "Mine", "Involves"]) {
+  for (const label of ["Review", "Mentions", "Mine", "Involves", "Unresolved"]) {
     expect(frame).toContain(label);
   }
   expect(frame).toContain("·2");
@@ -73,6 +73,7 @@ test("FeedTabs compacts labels to fit a narrow queue pane", async () => {
   expect(frame).toContain("M·0");
   expect(frame).toContain("Mi·0");
   expect(frame).toContain("I·0");
+  expect(frame).toContain("U·0");
   expect(frame).not.toContain("All");
 });
 
@@ -153,6 +154,38 @@ test("PRList makes native stack membership visible on the row", async () => {
   expect(standaloneLine).not.toContain("⛓");
 });
 
+test("PRList explains why pull requests are in the unresolved queue", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "unresolved", [
+    pr({ number: 40, title: "Fix checks", attention: { unresolvedThreads: 0, failingCI: true } }),
+    pr({ number: 41, title: "Answer review", attention: { unresolvedThreads: 2, failingCI: false } }),
+    pr({ number: 42, title: "Fix both", attention: { unresolvedThreads: 1, failingCI: true } }),
+  ]);
+
+  const frame = await render(<PRList rows={store.feedPRs("unresolved")} selectedIndex={0} width={100} feed="unresolved" />, 5);
+  expect(frame).toContain("CI failing");
+  expect(frame).toContain("2 threads");
+  expect(frame).toContain("CI failing+1 thread");
+});
+
+test("PRList keeps unresolved reasons inside a narrow pane", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "unresolved", [
+    pr({ number: 42, title: "Fix both", attention: { unresolvedThreads: 12, failingCI: true } }),
+  ]);
+  const setup = await testRender(
+    <PRList rows={store.feedPRs("unresolved")} selectedIndex={0} width={40} feed="unresolved" />,
+    { width: 40, height: 3 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+  await setup.renderOnce();
+  const frame = setup.captureCharFrame();
+  expect(frame).toContain("Fix bo");
+  expect(frame.split("\n").every((line) => [...line].length <= 40)).toBe(true);
+});
+
 test("PRList aligns number and stack columns across repository groups", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
@@ -221,6 +254,7 @@ test("PRList shows a concise empty hint for each feed", async () => {
     mentions: "no mentions",
     mine: "no pull requests authored by you",
     involves: "no pull requests involving you",
+    unresolved: "no unresolved pull requests",
   };
 
   for (const feed of Object.keys(hints) as Feed[]) {

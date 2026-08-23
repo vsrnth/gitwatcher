@@ -66,15 +66,19 @@ afterEach(() => {
 
 describe("feedQuery", () => {
   test("exact query per feed", () => {
-    const expected: Record<Feed, string> = {
+    const expected: Record<Exclude<Feed, "unresolved">, string> = {
       review_requested: "is:pr state:open review-requested:@me",
       mentions: "is:pr state:open mentions:@me",
       mine: "is:pr state:open author:@me",
       involves: "is:pr state:open involves:@me",
     };
-    for (const feed of Object.keys(expected) as Feed[]) {
+    for (const feed of Object.keys(expected) as Array<Exclude<Feed, "unresolved">>) {
       expect(feedQuery(feed)).toBe(expected[feed]);
     }
+  });
+
+  test("leaves unresolved queries to its dedicated fetcher", () => {
+    expect(() => feedQuery("unresolved")).toThrow("dedicated fetcher");
   });
 
   test("scopes every feed at the GitHub query level when repos are configured", () => {

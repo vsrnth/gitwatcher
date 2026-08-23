@@ -122,6 +122,17 @@ describe("Store.replaceFeed preservation", () => {
     s.close();
   });
 
+  test("persists unresolved attention reasons without clearing them from other feed updates", () => {
+    const s = Store.open(dbPath);
+    const attention = { unresolvedThreads: 2, failingCI: true };
+    s.replaceFeed("unresolved", [pr("a/b", 1, "2026-01-01T00:00:00Z", { attention })]);
+    expect(s.feedPRs("unresolved")[0]!.attention).toEqual(attention);
+
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
+    expect(s.feedPRs("unresolved")[0]!.attention).toEqual(attention);
+    s.close();
+  });
+
   test("keeps body, seen_at, detail_updated_at on update", () => {
     const s = Store.open(dbPath);
     s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
@@ -275,6 +286,7 @@ describe("Store reopen persistence", () => {
     s.setMeta("poll:mine:at", "3000");
     expect(s.lastCompletePollAt()).toBeNull();
     s.setMeta("poll:involves:at", "4000");
+    s.setMeta("poll:unresolved:at", "5000");
     expect(s.lastCompletePollAt()).toBe(1000);
     s.close();
   });
@@ -294,17 +306,19 @@ describe("Store reopen persistence", () => {
     s.close();
   });
 
-  test("adds label storage to an existing schema-v1 database", () => {
+  test("adds compatible PR metadata columns to an existing schema-v1 database", () => {
     let s = Store.open(dbPath);
     s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
     s.close();
 
     const legacy = new Database(dbPath);
     legacy.run("ALTER TABLE prs DROP COLUMN labels_json");
+    legacy.run("ALTER TABLE prs DROP COLUMN attention_json");
     legacy.close();
 
     s = Store.open(dbPath);
     expect(s.feedPRs("mine")[0]!.labels).toEqual([]);
+    expect(s.feedPRs("mine")[0]!.attention).toBeUndefined();
     s.close();
   });
 });

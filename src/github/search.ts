@@ -1,12 +1,13 @@
 import type { GitHubClient } from "./client";
 import type { GitWatcherConfig } from "../config";
 import type { Feed, PRLabel, PRSummary } from "../types";
+import { fetchUnresolvedFeed } from "./unresolved";
 
 const PER_PAGE = 50;
 const MAX_PAGES = 2;
 export const REPO_QUERY_CHUNK_SIZE = 12;
 
-const FEED_QUALIFIERS: Record<Feed, string> = {
+const FEED_QUALIFIERS: Record<Exclude<Feed, "unresolved">, string> = {
   review_requested: "review-requested:@me",
   mentions: "mentions:@me",
   mine: "author:@me",
@@ -14,6 +15,11 @@ const FEED_QUALIFIERS: Record<Feed, string> = {
 };
 
 export function feedQuery(feed: Feed, config?: GitWatcherConfig): string {
+  // Unresolved PRs require per-PR review-thread and check-run data, so they
+  // cannot be represented by GitHub's issue-search qualifiers. The dedicated
+  // unresolved fetcher should handle this feed instead of accidentally
+  // returning every open pull request.
+  if (feed === "unresolved") throw new Error("unresolved feed requires a dedicated fetcher");
   const accountQualifier = FEED_QUALIFIERS[feed];
   const repoQualifier = config?.repos.length
     ? `(${config.repos.map((repo) => `repo:${repo}`).join(" OR ")})`
@@ -73,6 +79,7 @@ function toSummary(it: SearchItem): PRSummary | null {
 }
 
 export async function fetchFeed(client: GitHubClient, feed: Feed, config?: GitWatcherConfig): Promise<PRSummary[]> {
+  if (feed === "unresolved") return fetchUnresolvedFeed(client, config);
   const repos = config?.repos ?? [];
   const queryConfigs = repos.length
     ? chunks(repos, REPO_QUERY_CHUNK_SIZE).map((chunk) => ({ repos: chunk }))

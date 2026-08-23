@@ -67,6 +67,7 @@ describe("sweep", () => {
       mentions: [pr("c/d", 2, "2026-01-02T00:00:00Z")],
       mine: [pr("e/f", 3, "2026-01-03T00:00:00Z")],
       involves: [pr("g/h", 4, "2026-01-04T00:00:00Z")],
+      unresolved: [pr("i/j", 5, "2026-01-05T00:00:00Z")],
     });
 
     const result = await sweep(client, store, { suppressNotify: true, fetchFeedImpl: impl });

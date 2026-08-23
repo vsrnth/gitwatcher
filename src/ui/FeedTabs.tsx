@@ -11,6 +11,7 @@ const LABELS: Record<Feed, string> = {
   mentions: "Mentions",
   mine: "Mine",
   involves: "Involves",
+  unresolved: "Unresolved",
 };
 
 const COMPACT_LABELS: Record<Feed, string> = {
@@ -18,6 +19,7 @@ const COMPACT_LABELS: Record<Feed, string> = {
   mentions: "Mentions",
   mine: "Mine",
   involves: "Involve",
+  unresolved: "Unresolve",
 };
 
 const MINI_LABELS: Record<Feed, string> = {
@@ -25,6 +27,7 @@ const MINI_LABELS: Record<Feed, string> = {
   mentions: "M",
   mine: "Mi",
   involves: "I",
+  unresolved: "U",
 };
 
 export function FeedTabs(props: {
@@ -52,13 +55,14 @@ export function FeedTabs(props: {
           const marker = status?.loading ? "↻" : status?.error ? "!" : "";
           const baseLabel = tabWidth >= 12 ? LABELS[feed] : tabWidth >= 9 ? COMPACT_LABELS[feed] : MINI_LABELS[feed];
           const content = truncate(`${baseLabel}${marker}·${props.store.unreadCount(feed)}`, tabWidth);
+          const tabPadding = tabWidth >= 6 ? 1 : 0;
           return (
             <box
               key={feed}
               style={{
                 backgroundColor: highlighted ? C.selBg : undefined,
-                paddingLeft: 1,
-                paddingRight: 1,
+                paddingLeft: tabPadding,
+                paddingRight: tabPadding,
                 width: tabWidth,
                 minWidth: tabWidth,
                 maxWidth: tabWidth,
