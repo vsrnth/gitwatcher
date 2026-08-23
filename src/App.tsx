@@ -4,6 +4,7 @@ import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core";
 import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation, fetchPullStack } from "./github/pr";
+import type { ReviewThread } from "./github/reviewThreads";
 import type { PRStack } from "./github/stack";
 import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
@@ -44,6 +45,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   useOnResize(() => forceResizeRender((version) => version + 1));
 
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
+  const [reviewThreads, setReviewThreads] = useState<ReviewThread[]>([]);
   const [detailStack, setDetailStack] = useState<PRStack | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -89,6 +91,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     const key = `${target.repo}#${target.number}`;
     loadedTargetRef.current = key;
     setEntries([]);
+    setReviewThreads([]);
     setDetailError(null);
     setDetailLoading(true);
     try {
@@ -96,12 +99,22 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       const cachedStack = cached.fresh ? props.store.cachedStackInfo(target.repo, target.number) : { known: false, value: null };
       setDetailStack(cachedStack.value);
       let loaded = cached.entries;
+      let loadedThreads = cached.reviewThreads;
       if (!cached.fresh && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
         // Another selection superseded this one: drop the late result.
         if (loadedTargetRef.current !== key) return;
-        props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body, conv.stack);
+        props.store.saveTimeline(
+          target.repo,
+          target.number,
+          conv.updatedAt,
+          conv.entries,
+          conv.body,
+          conv.stack,
+          conv.reviewThreads,
+        );
         loaded = conv.entries;
+        loadedThreads = conv.reviewThreads;
         setDetailStack(conv.stack);
       } else if (cached.fresh && props.client !== null && !cachedStack.known) {
         // Older fresh conversations predate stack metadata. Refresh only the
@@ -117,6 +130,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         }
       }
       setEntries(loaded);
+      setReviewThreads(loadedThreads);
       props.store.markSeen(target.repo, target.number);
       dispatch({ type: "bump_lists" });
     } catch (e) {
@@ -152,7 +166,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   useEffect(() => {
     if (!rowKey) return;
     detailScrollRef.current?.scrollTo?.(detailScrollOffsetsRef.current.get(rowKey) ?? 0);
-  }, [rowKey, entries, detailLoading, detailError]);
+  }, [rowKey, entries, reviewThreads, detailLoading, detailError]);
 
   useEffect(() => {
     if (props.client === null) return;
@@ -339,6 +353,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
               htmlUrl={selectedRow.htmlUrl}
               stack={detailStack}
               entries={entries}
+              reviewThreads={reviewThreads}
               loading={detailLoading}
               error={detailError}
               width={detailWidth}

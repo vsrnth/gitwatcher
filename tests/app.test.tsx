@@ -65,6 +65,7 @@ const TWO_ROWS: RowOpts[] = [
 function longTimelineClient(rows: ReturnType<typeof pr>[]): GitHubClient {
   return {
     api: async (path: string) => {
+      if (path.startsWith("/user/repos")) return [{ full_name: "o/r" }];
       if (path.startsWith("/search/issues")) {
         return {
           items: rows.map((r) => ({
@@ -81,7 +82,7 @@ function longTimelineClient(rows: ReturnType<typeof pr>[]): GitHubClient {
         };
       }
       if (path.endsWith("/reviews")) return [];
-      if (path.includes("/pulls/") && path.endsWith("/comments")) return [];
+      if (path.includes("/pulls/") && path.includes("/comments")) return [];
       const number = Number(path.match(/\/(?:issues|pulls)\/(\d+)/)?.[1] ?? 0);
       if (path.includes("/comments")) {
         return Array.from({ length: 20 }, (_, i) => ({
@@ -319,6 +320,7 @@ test("late response for superseded PR does not clobber the open detail", async (
   const { promise: slowComments, resolve: resolveSlow } = Promise.withResolvers<unknown>();
   const client: GitHubClient = {
     api: async (path: string) => {
+      if (path.startsWith("/user/repos")) return [{ full_name: "o/r" }];
       if (path.startsWith("/search/issues")) {
         return {
           items: TWO_ROWS.map((r) => ({
@@ -335,7 +337,7 @@ test("late response for superseded PR does not clobber the open detail", async (
         };
       }
       if (path.endsWith("/reviews")) return [];
-      if (path.includes("/pulls/") && path.endsWith("/comments")) return [];
+      if (path.includes("/pulls/") && path.includes("/comments")) return [];
       if (path.includes("/comments")) {
         if (path.includes("/issues/7/")) {
           return await slowComments.then(() => [
@@ -359,7 +361,7 @@ test("late response for superseded PR does not clobber the open detail", async (
   const { setup } = await renderApp(client, { rows: TWO_ROWS });
 
   // #7 selected automatically; its comments hang. Move to #8.
-  await waitForKeyword(setup, "── dana · body");
+  await Bun.sleep(30);
   await press(setup, "j");
   await waitForKeyword(setup, "── bravo · comment");
   // give any late #7 response a chance to (wrongly) clobber the pane

@@ -4,8 +4,9 @@ import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
 import type { Feed, FeedDelta, PRRow, PRSummary, TimelineEntry } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
+import type { ReviewThread } from "../github/reviewThreads";
 
-const TIMELINE_FORMAT_VERSION = "2";
+const TIMELINE_FORMAT_VERSION = "3";
 
 type PrRecord = {
   repo: string;
@@ -94,6 +95,7 @@ export class Store {
 
     const invalidate = this.db.transaction(() => {
       this.db.run("DELETE FROM timeline_entries");
+      this.db.run("DELETE FROM meta WHERE key LIKE 'review_threads:%'");
       this.db.run("UPDATE prs SET detail_updated_at = NULL");
       this.setMetaStmt.run("timeline_format_version", TIMELINE_FORMAT_VERSION);
     });
@@ -202,10 +204,14 @@ export class Store {
     this.markSeenStmt.run(repo, number);
   }
 
-  cachedTimeline(repo: string, number: number): { entries: TimelineEntry[]; fresh: boolean } {
+  cachedTimeline(repo: string, number: number): {
+    entries: TimelineEntry[];
+    reviewThreads: ReviewThread[];
+    fresh: boolean;
+  } {
     const row = this.prTimestamps.get(repo, number);
     if (!row || row.detail_updated_at === null || row.updated_at > row.detail_updated_at) {
-      return { entries: [], fresh: false };
+      return { entries: [], reviewThreads: [], fresh: false };
     }
     const entries: TimelineEntry[] = this.timelineEntries.all(repo, number).map((e) => ({
       id: e.id,
@@ -214,7 +220,7 @@ export class Store {
       submittedAt: e.submitted_at,
       text: e.text,
     }));
-    return { entries, fresh: true };
+    return { entries, reviewThreads: this.cachedReviewThreads(repo, number), fresh: true };
   }
 
   cachedStack(repo: string, number: number): PRStack | null {
@@ -243,6 +249,7 @@ export class Store {
     entries: TimelineEntry[],
     body?: string | null,
     stack?: PRStack | null,
+    reviewThreads?: ReviewThread[],
   ): void {
     const tx = this.db.transaction(
       (
@@ -252,12 +259,16 @@ export class Store {
         entries: TimelineEntry[],
         body?: string | null,
         stack?: PRStack | null,
+        reviewThreads?: ReviewThread[],
       ) => {
         this.deleteTimelineEntries.run(repo, number);
         this.setDetailUpdatedAt.run(updatedAt, repo, number);
         if (body !== undefined && body !== null) this.setBody.run(body, repo, number);
         if (stack !== undefined) {
           this.setMetaStmt.run(this.stackMetaKey(repo, number), stack === null ? "" : JSON.stringify(stack));
+        }
+        if (reviewThreads !== undefined) {
+          this.setMetaStmt.run(this.reviewThreadsMetaKey(repo, number), JSON.stringify(reviewThreads));
         }
         for (const e of entries)
           this.insertTimelineEntry.run({
@@ -271,11 +282,26 @@ export class Store {
           });
       },
     );
-    tx(repo, number, updatedAt, entries, body, stack);
+    tx(repo, number, updatedAt, entries, body, stack, reviewThreads);
+  }
+
+  private cachedReviewThreads(repo: string, number: number): ReviewThread[] {
+    const raw = this.getMeta(this.reviewThreadsMetaKey(repo, number));
+    if (raw === null) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed as ReviewThread[] : [];
+    } catch {
+      return [];
+    }
   }
 
   private stackMetaKey(repo: string, number: number): string {
     return `pr_stack:${repo}#${number}`;
+  }
+
+  private reviewThreadsMetaKey(repo: string, number: number): string {
+    return `review_threads:${repo}#${number}`;
   }
 
   getMeta(key: string): string | null {

@@ -51,7 +51,7 @@ export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClie
         };
       }
       if (path.endsWith("/reviews")) return [];
-      if (path.includes("/pulls/") && path.endsWith("/comments")) return [];
+      if (path.includes("/pulls/") && path.includes("/comments")) return [];
       if (path.includes("/comments")) {
         const m = path.match(/\/issues\/(\d+)\//);
         return [

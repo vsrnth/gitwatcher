@@ -118,30 +118,14 @@ describe("mergeTimeline", () => {
     expect(entries.map((e) => e.id)).toEqual(["body", "comment:30", "comment:4"]);
   });
 
-  test("includes inline review comments chronologically with defensive defaults", () => {
+  test("keeps inline review comments out of the activity timeline", () => {
     const entries = mergeTimeline(
       { author: "a", body: "b", createdAt: "2026-03-01T00:00:00Z" },
       [],
       [review(20, "COMMENTED", { at: "2026-03-01T03:00:00Z" })],
-      [
-        reviewComment(10, "2026-03-01T02:00:00Z", "please rename this"),
-        { id: 11, user: null, body: null, created_at: null },
-      ],
     );
 
-    expect(entries.map((e) => e.id)).toEqual(["body", "review-comment:10", "review:20", "review-comment:11"]);
-    expect(entries.find((e) => e.id === "review-comment:10")).toMatchObject({
-      kind: "comment",
-      author: "review-commenter-10",
-      submittedAt: "2026-03-01T02:00:00Z",
-      text: "please rename this",
-    });
-    expect(entries.find((e) => e.id === "review-comment:11")).toMatchObject({
-      kind: "comment",
-      author: "unknown",
-      submittedAt: "",
-      text: "",
-    });
+    expect(entries.map((e) => e.id)).toEqual(["body", "review:20"]);
   });
 });
 
@@ -162,8 +146,16 @@ describe("parsePRStack", () => {
 describe("fetchConversation", () => {
   test("issues four parallel requests and assembles Conversation", async () => {
     mockFetch((url) => {
-      if (url.endsWith("/comments") && url.includes("/pulls/42")) {
-        return jsonResponse(200, [reviewComment(12, "2026-03-01T05:00:00Z", "inline note")]);
+      if (url.includes("/pulls/42/comments?")) {
+        return jsonResponse(200, [
+          {
+            ...reviewComment(12, "2026-03-01T05:00:00Z", "inline note"),
+            path: "src/widget.ts",
+            diff_hunk: "@@ -1 +1 @@\n-old\n+new",
+            line: 1,
+            side: "RIGHT",
+          },
+        ]);
       }
       if (url.includes("/pulls/42")) {
         if (url.endsWith("/reviews")) return jsonResponse(200, [review(5, "APPROVED", { at: "2026-03-02T00:00:00Z", body: "lgtm" })]);
@@ -188,13 +180,15 @@ describe("fetchConversation", () => {
     expect(urls).toEqual([
       "https://api.github.com/repos/o/r/issues/42/comments",
       "https://api.github.com/repos/o/r/pulls/42",
-      "https://api.github.com/repos/o/r/pulls/42/comments",
+      "https://api.github.com/repos/o/r/pulls/42/comments?per_page=100&page=1",
       "https://api.github.com/repos/o/r/pulls/42/reviews",
     ]);
     expect(conversation.updatedAt).toBe("2026-03-03T00:00:00Z");
     expect(conversation.stack).toEqual({ number: 42, size: 3, position: 2, base: { ref: "main" } });
-    expect(conversation.entries.map((e) => e.id)).toEqual(["body", "review-comment:12", "comment:9", "review:5"]);
-    expect(conversation.entries.find((e) => e.id === "review-comment:12")?.text).toBe("inline note");
+    expect(conversation.entries.map((e) => e.id)).toEqual(["body", "comment:9", "review:5"]);
+    expect(conversation.reviewThreads).toHaveLength(1);
+    expect(conversation.reviewThreads[0]).toMatchObject({ path: "src/widget.ts", rootId: 12 });
+    expect(conversation.reviewThreads[0]!.comments[0]!.body).toBe("inline note");
     expect(conversation.entries[0]).toEqual({
       id: "body",
       kind: "body",

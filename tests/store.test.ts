@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Store } from "../src/db/store";
 import { SCHEMA_VERSION } from "../src/db/schema";
+import { groupReviewThreads } from "../src/github/reviewThreads";
 import type { Feed, PRSummary, TimelineEntry } from "../src/types";
 
 let dir: string;
@@ -136,7 +137,7 @@ describe("Store.cachedTimeline", () => {
     const s = Store.open(dbPath);
     s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
 
-    expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], fresh: false });
+    expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], reviewThreads: [], fresh: false });
 
     const entries = [
       entry("c2", "comment", "2026-01-02T02:00:00Z"),
@@ -196,6 +197,27 @@ describe("Store.cachedTimeline", () => {
     expect(s.cachedStackInfo("a/b", 1)).toEqual({ known: true, value: null });
     s.close();
   });
+
+  test("persists review threads with the cached conversation", () => {
+    let s = Store.open(dbPath);
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
+    const threads = groupReviewThreads([{
+      id: 9,
+      user: { login: "reviewer" },
+      body: "please rename this",
+      created_at: "2026-01-02T01:00:00Z",
+      path: "src/a.ts",
+      diff_hunk: "@@ -1 +1 @@\n-old\n+new",
+      line: 1,
+      side: "RIGHT",
+    }]);
+    s.saveTimeline("a/b", 1, "2026-01-02T04:00:00Z", [], null, null, threads);
+    s.close();
+
+    s = Store.open(dbPath);
+    expect(s.cachedTimeline("a/b", 1).reviewThreads).toEqual(threads);
+    s.close();
+  });
 });
 
 describe("Store meta", () => {
@@ -218,7 +240,7 @@ test("timeline format upgrade invalidates cached conversations once", () => {
   s.close();
 
   s = Store.open(dbPath);
-  expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], fresh: false });
+    expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], reviewThreads: [], fresh: false });
   s.saveTimeline("a/b", 1, "2026-01-01T00:00:00Z", [entry("new", "comment", "2026-01-01T00:00:00Z")]);
   s.close();
 

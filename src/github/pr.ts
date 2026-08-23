@@ -1,15 +1,15 @@
 import type { GitHubClient } from "./client";
 import type { TimelineEntry, TimelineEntryKind } from "../types";
 import { parsePRStack, type PRStack } from "./stack";
+import {
+  groupReviewThreads,
+  type PullReviewCommentDto,
+  type ReviewThread,
+} from "./reviewThreads";
 
 export type IssueCommentDto = { id: number; user: { login: string }; body: string; created_at: string };
 
-export type PullReviewCommentDto = {
-  id: number;
-  user?: { login?: string | null } | null;
-  body?: string | null;
-  created_at?: string | null;
-};
+export type { PullReviewCommentDto } from "./reviewThreads";
 
 export type PullReviewDto = {
   id: number;
@@ -27,7 +27,13 @@ type PullDto = {
   stack?: unknown | null;
 };
 
-export type Conversation = { entries: TimelineEntry[]; updatedAt: string; body: string | null; stack: PRStack | null };
+export type Conversation = {
+  entries: TimelineEntry[];
+  reviewThreads: ReviewThread[];
+  updatedAt: string;
+  body: string | null;
+  stack: PRStack | null;
+};
 
 // Timeline PK is (repo, number, id), so plain "body" is unique per conversation.
 const KIND_RANK: Record<TimelineEntryKind, number> = { body: 0, comment: 1, review: 1 };
@@ -47,7 +53,6 @@ export function mergeTimeline(
   pr: { author: string; body: string | null; createdAt: string },
   comments: IssueCommentDto[],
   reviews: PullReviewDto[],
-  reviewComments: PullReviewCommentDto[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [
     { id: "body", kind: "body", author: pr.author, submittedAt: pr.createdAt, text: pr.body ?? "" },
@@ -65,15 +70,23 @@ export function mergeTimeline(
       submittedAt: r.submitted_at ?? "",
       text: r.body ? `[${r.state}] ${r.body}` : `[${r.state}]`,
     })),
-    ...reviewComments.map((c, index) => ({
-      id: `review-comment:${c.id ?? index}`,
-      kind: "comment" as const,
-      author: c.user?.login ?? "unknown",
-      submittedAt: c.created_at ?? "",
-      text: c.body ?? "",
-    })),
   ];
   return entries.sort(compareEntries);
+}
+
+export async function fetchReviewComments(
+  client: GitHubClient,
+  repo: string,
+  number: number,
+): Promise<PullReviewCommentDto[]> {
+  const comments: PullReviewCommentDto[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await client.api<PullReviewCommentDto[]>(
+      `/repos/${repo}/pulls/${number}/comments?per_page=100&page=${page}`,
+    );
+    comments.push(...batch);
+    if (batch.length < 100) return comments;
+  }
 }
 
 export async function fetchConversation(client: GitHubClient, repo: string, number: number): Promise<Conversation> {
@@ -81,15 +94,15 @@ export async function fetchConversation(client: GitHubClient, repo: string, numb
     client.api<PullDto>(`/repos/${repo}/pulls/${number}`),
     client.api<IssueCommentDto[]>(`/repos/${repo}/issues/${number}/comments`),
     client.api<PullReviewDto[]>(`/repos/${repo}/pulls/${number}/reviews`),
-    client.api<PullReviewCommentDto[]>(`/repos/${repo}/pulls/${number}/comments`),
+    fetchReviewComments(client, repo, number),
   ]);
   return {
     entries: mergeTimeline(
       { author: pull.user?.login ?? "unknown", body: pull.body, createdAt: pull.created_at },
       comments,
       reviews,
-      reviewComments,
     ),
+    reviewThreads: groupReviewThreads(reviewComments),
     updatedAt: pull.updated_at ?? pull.created_at,
     body: pull.body,
     stack: parsePRStack(pull.stack),
