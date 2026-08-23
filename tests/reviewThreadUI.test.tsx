@@ -94,6 +94,26 @@ test("marks the selected thread and reports mouse selection", async () => {
   expect(selection.rootId).toBe(1);
 });
 
+test("uses intrinsic height so following activity is not pushed below empty space", async () => {
+  const threads = groupReviewThreads([dto(1)]);
+  const setup = await testRender(
+    <box style={{ flexDirection: "column" }}>
+      <ReviewThreads threads={threads} width={100} />
+      <text content="FOLLOWING ACTIVITY" />
+    </box>,
+    { width: 100, height: 40 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+
+  const frame = await setup.waitForFrame((value) => value.includes("FOLLOWING ACTIVITY"));
+  const lines = frame.split("\n");
+  const lastDiffLine = lines.findIndex((line) => line.includes("context after"));
+  const followingActivity = lines.findIndex((line) => line.includes("FOLLOWING ACTIVITY"));
+
+  expect(lastDiffLine).toBeGreaterThanOrEqual(0);
+  expect(followingActivity - lastDiffLine).toBeLessThan(8);
+});
+
 test("shows a safe fallback when a comment has no usable diff hunk", async () => {
   const threads = groupReviewThreads([dto(1, { diff_hunk: "not a diff" })]);
   const setup = await testRender(<ReviewThreads threads={threads} width={40} />, { width: 40, height: 20 });

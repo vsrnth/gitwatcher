@@ -171,7 +171,7 @@ export function ReviewThreads(props: {
 }) {
   const width = Math.max(1, props.width ?? 80);
   return (
-    <box style={{ flexDirection: "column", flexGrow: 1, flexShrink: 0 }}>
+    <box style={{ flexDirection: "column", flexShrink: 0 }}>
       <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
         <text fg={C.accent} attributes={TextAttributes.BOLD} content="REVIEW THREADS" />
       </box>

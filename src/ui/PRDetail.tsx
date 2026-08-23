@@ -27,9 +27,22 @@ const DETAIL_META = "#d7c5a1";
 const DETAIL_SEPARATOR = "#6f685d";
 const LINK_COLOR = RGBA.fromHex(C.blue);
 
-function entryHeader(entry: TimelineEntry): string {
-  const who = entry.author || "OP";
-  return `${who} · ${entry.kind} · ${entry.submittedAt}`;
+type ReviewPresentation = { state: string; body: string };
+
+function reviewPresentation(entry: TimelineEntry): ReviewPresentation | null {
+  if (entry.kind !== "review") return null;
+  const match = /^\[([A-Z_]+)\](?:\s+([\s\S]*))?$/.exec(entry.text);
+  if (!match) return null;
+  return {
+    state: match[1]!.replaceAll("_", " "),
+    body: match[2] ?? "",
+  };
+}
+
+function entryHeader(entry: TimelineEntry, review: ReviewPresentation | null): string {
+  const who = entry.author || (entry.kind === "body" ? "OP" : "unknown");
+  const kind = review === null ? entry.kind : `review (${review.state})`;
+  return `${who} · ${kind} · ${entry.submittedAt}`;
 }
 
 const wrapMarkdownNode: NonNullable<MarkdownOptions["renderNode"]> = (_token, context) => {
@@ -61,12 +74,17 @@ export function PRDetail(props: {
   scrollRef?: RefObject<ScrollBoxRenderable | null>;
 }) {
   const stack = parsePRStack(props.stack);
+  // OpenTUI's scrollbox reserves one column beside its viewport for the
+  // vertical scrollbar, whether or not the bar is currently visible.
+  const contentWidth = Math.max(1, props.width - 1);
   const reviewThreads = props.reviewThreads ?? [];
   const bodyEntries = props.entries.filter((entry) => entry.kind === "body");
   const activityEntries = props.entries.filter((entry) => entry.kind !== "body");
   const renderEntry = (entry: TimelineEntry) => {
-    const mid = ` ${entryHeader(entry)} `;
-    const midWidth = Math.max(0, props.width - 7);
+    const review = reviewPresentation(entry);
+    const body = review?.body ?? entry.text;
+    const mid = ` ${entryHeader(entry, review)} `;
+    const midWidth = Math.max(0, contentWidth - 7);
     const shown = truncate(mid, midWidth).padEnd(midWidth);
     return (
       <box key={entry.id} style={{ flexDirection: "column", flexShrink: 0 }}>
@@ -76,16 +94,18 @@ export function PRDetail(props: {
           <text fg={DETAIL_META} content={shown} />
           <text fg={DETAIL_SEPARATOR} content="──┤" />
         </box>
-        <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>
-          <markdown content={entry.text} syntaxStyle={DEFAULT_SYNTAX_STYLE} renderNode={wrapMarkdownNode} />
-        </box>
+        {body.trim().length > 0 && (
+          <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>
+            <markdown content={body} syntaxStyle={DEFAULT_SYNTAX_STYLE} renderNode={wrapMarkdownNode} />
+          </box>
+        )}
       </box>
     );
   };
   return (
-    <scrollbox ref={props.scrollRef} style={{ flexDirection: "column", flexGrow: 1 }}>
+    <scrollbox ref={props.scrollRef} style={{ flexGrow: 1 }}>
       <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-        <text attributes={1} content={truncate(props.title, Math.max(0, props.width - 2))} />
+        <text attributes={1} content={truncate(props.title, Math.max(0, contentWidth - 2))} />
       </box>
       <box style={{ height: 1, flexShrink: 0, flexDirection: "row", paddingLeft: 1 }}>
         <text fg={C.blue} attributes={TextAttributes.BOLD | TextAttributes.UNDERLINE}>
@@ -102,7 +122,7 @@ export function PRDetail(props: {
             fg={C.accent}
             content={truncate(
               `⛓ stack #${stack.number} · layer ${stack.position}/${stack.size} · base ${stack.base.ref}`,
-              Math.max(0, props.width - 2),
+              Math.max(0, contentWidth - 2),
             )}
           />
         </box>
@@ -121,7 +141,7 @@ export function PRDetail(props: {
       {reviewThreads.length > 0 && (
         <ReviewThreads
           threads={reviewThreads}
-          width={props.width}
+          width={contentWidth}
           selectedRootId={props.selectedThreadRootId}
           onSelectThread={(thread) => props.onSelectThread?.(thread.rootId)}
         />

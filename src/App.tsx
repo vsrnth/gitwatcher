@@ -437,11 +437,11 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
             listsVersion={state.listsVersion}
             onSelect={selectFeed}
           />
-          <scrollbox style={{ flexGrow: 1, flexDirection: "column" }}>
+          <scrollbox style={{ flexGrow: 1 }}>
             <PRList
               rows={rows}
               selectedIndex={selectedIndex}
-              width={listWidth}
+              width={Math.max(1, listWidth - 1)}
               feed={state.activeFeed}
               onSelectIndex={(index) => dispatch({ type: "move", delta: index - selectedIndex, len: rows.length })}
             />

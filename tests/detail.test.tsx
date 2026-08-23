@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { CodeRenderable } from "@opentui/core";
+import { CodeRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { PRDetail } from "../src/ui/PRDetail";
 import type { TimelineEntry } from "../src/types";
@@ -112,25 +112,64 @@ test("PRDetail configures link decoration and links the subject header", async (
 
 test("PRDetail renders header line and separators with authors and kinds", async () => {
   const setup = await renderDetailNode(<PRDetail {...detailProps()} />);
-  const frame = await setup.waitForFrame((f) => f.includes("carol · review"));
+  const frame = await setup.waitForFrame((f) => f.includes("carol · review (APPROVED)"));
 
   expect(frame).toContain("#42");
   expect(frame).toContain("o/r");
   expect(frame).toContain("Fix the widget thing");
   expect(frame).toContain("── alice · body · 2026-01-01T00:00:00Z");
-  expect(frame).toContain("── OP · comment · 2026-01-02T00:00:00Z");
-  expect(frame).toContain("── carol · review · 2026-01-03T00:00:00Z");
+  expect(frame).toContain("── unknown · comment · 2026-01-02T00:00:00Z");
+  expect(frame).toContain("── carol · review (APPROVED) · 2026-01-03T00:00:00Z");
+});
+
+test("PRDetail keeps the vertical scrollbar beside the viewport", async () => {
+  const width = 100;
+  const height = 30;
+  const setup = await renderDetailNode(<PRDetail {...detailProps()} />);
+  await setup.flush();
+  const scroll = setup.renderer.root.getChildren()[0];
+
+  expect(scroll).toBeInstanceOf(ScrollBoxRenderable);
+  const vertical = (scroll as ScrollBoxRenderable).verticalScrollBar;
+  expect({ x: vertical.x, y: vertical.y, width: vertical.width, height: vertical.height }).toEqual({
+    x: width - 1,
+    y: 0,
+    width: 1,
+    height,
+  });
 });
 
 // NOTE: the test renderer's char-frame capture cannot show <markdown> output,
 // so body text visibility is not asserted here (see task report, Deferred).
 test("PRDetail renders all three entry separators with kinds and authors", async () => {
   const setup = await renderDetailNode(<PRDetail {...detailProps()} />);
-  const frame = await setup.waitForFrame((f) => f.includes("carol · review"));
+  const frame = await setup.waitForFrame((f) => f.includes("carol · review (APPROVED)"));
 
   expect(frame).toContain("── alice · body");
-  expect(frame).toContain("── OP · comment");
-  expect(frame).toContain("── carol · review");
+  expect(frame).toContain("── unknown · comment");
+  expect(frame).toContain("── carol · review (APPROVED)");
+  expect(frame).not.toContain("[APPROVED]");
+});
+
+test("PRDetail keeps status-only reviews to one compact row", async () => {
+  const setup = await renderDetailNode(
+    <PRDetail
+      {...detailProps()}
+      entries={[{
+        id: "review:2",
+        kind: "review",
+        author: "dana",
+        submittedAt: "2026-01-04T00:00:00Z",
+        text: "[CHANGES_REQUESTED]",
+      }]}
+    />,
+  );
+  const frame = await setup.waitForFrame((f) => f.includes("dana · review (CHANGES REQUESTED)"));
+  const eventLines = frame.split("\n").filter((line) => line.includes("dana"));
+
+  expect(eventLines).toHaveLength(1);
+  expect(eventLines[0]).toContain("dana · review (CHANGES REQUESTED) · 2026-01-04T00:00:00Z");
+  expect(frame).not.toContain("[CHANGES_REQUESTED]");
 });
 
 test("PRDetail shows loading line while loading", async () => {
@@ -160,14 +199,16 @@ test("PRDetail shows native stack membership and ignores malformed metadata", as
   const malformedFrame = await malformed.waitForFrame((f) => f.includes("#42"));
   expect(malformedFrame).not.toContain("stack #42");
 
-  const longBase = await renderDetailNode(
+  const longBase = await testRender(
     <PRDetail
       {...detailProps()}
       width={30}
       stack={{ number: 42, size: 3, position: 2, base: { ref: "a-very-long-stacked-feature-branch" } }}
       entries={[]}
     />,
+    { width: 30, height: 20 },
   );
+  cleanups.push(() => longBase.renderer.destroy());
   const longBaseFrame = await longBase.waitForFrame((f) => f.includes("stack #42"));
   const stackLine = longBaseFrame.split("\n").find((line) => line.includes("stack #42"))!;
   expect([...stackLine.trimEnd()].length).toBeLessThanOrEqual(30);
