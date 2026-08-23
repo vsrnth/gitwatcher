@@ -21,7 +21,7 @@ async function render(node: React.ReactNode, height: number): Promise<string> {
   return setup.captureCharFrame();
 }
 
-test("FeedTabs shows all five labels with unread counts, active highlighted", async () => {
+test("FeedTabs shows all four labels with unread counts, active highlighted", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
   seedRows(store, "review_requested", [pr({ number: 1 }), pr({ number: 2 })]);
@@ -30,7 +30,7 @@ test("FeedTabs shows all five labels with unread counts, active highlighted", as
     <FeedTabs store={store} active="review_requested" listsVersion={0} onSelect={() => {}} />,
     3,
   );
-  for (const label of ["Review", "Mentions", "Mine", "Involves", "All"]) {
+  for (const label of ["Review", "Mentions", "Mine", "Involves"]) {
     expect(frame).toContain(label);
   }
   expect(frame).toContain("·2");
@@ -58,6 +58,22 @@ test("FeedTabs active highlight differs between feeds", async () => {
   const spansB = JSON.stringify(setupB.captureSpans());
 
   expect(spansA).not.toBe(spansB);
+});
+
+test("FeedTabs compacts labels to fit a narrow queue pane", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+
+  const frame = await render(
+    <FeedTabs store={store} active="review_requested" listsVersion={0} onSelect={() => {}} width={28} />,
+    3,
+  );
+
+  expect(frame).toContain("R·0");
+  expect(frame).toContain("M·0");
+  expect(frame).toContain("Mi·0");
+  expect(frame).toContain("I·0");
+  expect(frame).not.toContain("All");
 });
 
 test("Header shows brand and updated freshness", async () => {
@@ -183,13 +199,28 @@ test("PRList shows colored labels and truncates them to row width", async () => 
   expect(narrow).toContain("…");
 });
 
+test("PRList keeps the label column aligned for every row", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "mine", [
+    pr({ number: 51, title: "First labelled change", labels: [{ name: "bug", color: "b60205" }] }),
+    pr({ number: 52, title: "Second labelled change", labels: [{ name: "release", color: "95b43b" }] }),
+  ]);
+
+  const frame = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={80} feed="mine" />, 4);
+  const lines = frame.split("\n");
+  const labelStart = (label: string) => lines.find((line) => line.includes(`[${label}]`))?.indexOf(`[${label}]`) ?? -1;
+
+  expect(labelStart("bug")).toBeGreaterThanOrEqual(0);
+  expect(labelStart("release")).toBe(labelStart("bug"));
+});
+
 test("PRList shows a concise empty hint for each feed", async () => {
   const hints: Record<Feed, string> = {
     review_requested: "nothing needs review",
     mentions: "no mentions",
     mine: "no pull requests authored by you",
     involves: "no pull requests involving you",
-    all: "no open pull requests in accessible repositories",
   };
 
   for (const feed of Object.keys(hints) as Feed[]) {
@@ -201,21 +232,21 @@ test("PRList shows a concise empty hint for each feed", async () => {
 
 test("StatusBar shows keybinding hints, notify state, api budget, error", async () => {
   const frame = await render(
-    <StatusBar rateRemaining={12} notifsOn={true} sweeping={false} error={null} />,
+    <StatusBar width={80} rateRemaining={12} notifsOn={true} sweeping={false} error={null} />,
     1,
   );
-  expect(frame).toContain("r refresh");
+  expect(frame).toContain("r sync");
   expect(frame).toContain("d diff");
   expect(frame).toContain("enter open");
-  expect(frame).toContain("notify:on");
-  expect(frame).toContain("api 12");
+  expect(frame).toContain("n on");
+  expect(frame).toContain("api12");
 
   const errFrame = await render(
-    <StatusBar rateRemaining={null} notifsOn={false} sweeping={false} error="boom" />,
+    <StatusBar width={80} rateRemaining={null} notifsOn={false} sweeping={false} error="boom" />,
     1,
   );
-  expect(errFrame).toContain("notify:off");
-  expect(errFrame).toContain("api ?");
+  expect(errFrame).toContain("n off");
+  expect(errFrame).toContain("api?");
   expect(errFrame).toContain("boom");
 });
 

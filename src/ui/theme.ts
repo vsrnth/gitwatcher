@@ -26,7 +26,31 @@ export function bold(s: string): string {
   return `${BOLD}${s}${PLAIN}`;
 }
 
+/** Number of terminal cells occupied by a string (not UTF-16 code units). */
+export function displayWidth(s: string): number {
+  return Bun.stringWidth(s);
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 export function truncate(s: string, max: number): string {
   if (max <= 0) return "";
-  return s.length <= max ? s : `${s.slice(0, Math.max(0, max - 1))}…`;
+  if (displayWidth(s) <= max) return s;
+  if (max === 1) return "…";
+  let result = "";
+  let used = 0;
+  for (const { segment } of graphemes.segment(s)) {
+    const width = displayWidth(segment);
+    if (used + width > max - 1) break;
+    result += segment;
+    used += width;
+  }
+  return `${result}…`;
+}
+
+/** A compact timestamp that gives both a relative age and local wall time. */
+export function localTime(iso: string): string {
+  const timestamp = Date.parse(iso);
+  if (Number.isNaN(timestamp)) return "unknown time";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(timestamp);
 }
