@@ -3,7 +3,9 @@
 gitwatcher is a terminal GitHub pull-request monitor. Authenticate with
 `gh auth login` (or `GH_TOKEN`) and run `bun run src/index.tsx`.
 
-The app has four feeds: Review, Mentions, Mine, and Involves. Pull-request
+The app has five feeds: Review, Mentions, Mine, Involves, and Unresolved. The
+Unresolved queue contains open PRs involving you that have at least one
+unresolved inline review thread or a failing aggregate CI status. Pull-request
 labels appear in an aligned, GitHub-colored column beside each title. Each
 feed intentionally shows the newest 100 matching pull requests.
 
@@ -31,7 +33,7 @@ number.
 
 ## Review and comment workflow
 
-- `j` / `k` moves between PRs; keys `1` through `4` select a feed.
+- `j` / `k` moves between PRs; keys `1` through `5` select a feed.
 - `/` filters the current queue by repository, title, author, or label. `m`
   explicitly toggles read/unread state; merely previewing a PR does not mark it
   read.

@@ -32,6 +32,10 @@ export function seedRows(store: Store, feed: Feed, rows: PRSummary[]) {
 // so the app's polling sweep keeps the seeded feed membership intact.
 export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClient {
   return {
+    graphql: async (query: string) => {
+      if (query.includes("UnresolvedPullRequests")) return { search: { nodes: [] } };
+      throw new Error("unexpected GraphQL query in fakeGitHubClient");
+    },
     api: async (path: string) => {
       if (path.startsWith("/user/repos")) {
         return [...new Set(rows.map((row) => row.repo))].map((full_name) => ({ full_name }));

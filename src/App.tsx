@@ -669,7 +669,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       {helpOpen && (
         <box style={{ position: "absolute", top: 3, left: 2, width: Math.max(20, Math.min(64, totalWidth - 4)), flexDirection: "column", border: true, borderColor: C.accent, paddingLeft: 1, paddingRight: 1, backgroundColor: C.panel }}>
           <text fg={C.accent} content="HELP · ? closes" />
-          <text content="j/k move · 1-4 feeds · / filter queue" />
+          <text content="j/k move · 1-5 feeds · / filter queue" />
           <text content="enter open detail/browser · r refresh" />
           <text content="c comment · t reply · ctrl+s review" />
           <text content="m toggles read/unread (selection is preview-only)" />

@@ -64,6 +64,10 @@ const TWO_ROWS: RowOpts[] = [
 
 function longTimelineClient(rows: ReturnType<typeof pr>[]): GitHubClient {
   return {
+    graphql: async (query: string) => {
+      if (query.includes("UnresolvedPullRequests")) return { search: { nodes: [] } };
+      throw new Error("unexpected GraphQL query in longTimelineClient");
+    },
     api: async (path: string) => {
       if (path.startsWith("/user/repos")) return [{ full_name: "o/r" }];
       if (path.startsWith("/search/issues")) {
@@ -236,6 +240,16 @@ test("j/k moves selection and the detail pane follows", async () => {
   await waitForKeyword(setup, "── dana · body");
 });
 
+test("5 opens the unresolved queue", async () => {
+  const { setup } = await renderApp(fakeGitHubClient([pr({ number: 7 })]));
+  await waitForKeyword(setup, "root body of #7");
+
+  await press(setup, "5");
+
+  const frame = await waitForKeyword(setup, "no unresolved pull requests");
+  expect(frame).toContain("no unresolved pull requests");
+});
+
 test("detail scroll position is restored per PR after navigating away and back", async () => {
   const rows = [
     pr({ number: 7, title: "Alpha change", author: "dana" }),
@@ -394,6 +408,10 @@ test("failed load keeps unread; retrying preserves it until explicitly marked re
 test("late response for superseded PR does not clobber the open detail", async () => {
   const { promise: slowComments, resolve: resolveSlow } = Promise.withResolvers<unknown>();
   const client: GitHubClient = {
+    graphql: async (query: string) => {
+      if (query.includes("UnresolvedPullRequests")) return { search: { nodes: [] } };
+      throw new Error("unexpected GraphQL query in late-response client");
+    },
     api: async (path: string) => {
       if (path.startsWith("/user/repos")) return [{ full_name: "o/r" }];
       if (path.startsWith("/search/issues")) {
