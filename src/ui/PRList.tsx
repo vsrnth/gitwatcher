@@ -125,7 +125,8 @@ export function PRList(props: {
               const labelWidth = Math.min(maxLabelWidth, naturalLabelWidth(row.labels));
               const badges = labelBadges(row.labels, labelWidth);
               const shownLabelWidth = badges.reduce((total, badge) => total + badge.width, 0);
-              const title = fitCell(row.title, Math.max(1, availableWidth - shownLabelWidth));
+              const labelColumns = badges.length > 0 ? shownLabelWidth + 1 : 0;
+              const title = fitCell(row.title, Math.max(1, availableWidth - labelColumns));
               const meta = fitCell(rightPart(row, now), metaWidth, "right");
               return (
                 <box

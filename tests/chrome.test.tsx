@@ -147,6 +147,7 @@ test("PRList aligns number and stack columns across repository groups", async ()
       repo: "two/repo",
       number: 2323,
       title: "Stacked elsewhere",
+      labels: [{ name: "release", color: "95b43b" }],
       stack: { number: 2323, size: 4, position: 2, base: { ref: "main" } },
     }),
     pr({ repo: "three/repo", number: 2179, title: "Standalone elsewhere" }),
