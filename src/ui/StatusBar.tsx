@@ -12,7 +12,7 @@ export function StatusBar(props: {
     { key: "enter", label: "open" },
     { key: "r", label: "refresh" },
     { key: "d", label: "diff" },
-    { key: "c", label: "comment" },
+    { key: "c/t", label: "post" },
     { key: "n", label: `notify:${props.notifsOn ? "on" : "off"}` },
     { key: `api ${props.rateRemaining ?? "?"}`, label: "" },
     { key: "↻", label: "syncing…", when: props.sweeping, color: C.repoGold },

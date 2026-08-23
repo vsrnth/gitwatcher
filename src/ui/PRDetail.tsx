@@ -53,6 +53,8 @@ export function PRDetail(props: {
   stack?: PRStack | null;
   entries: TimelineEntry[];
   reviewThreads?: ReviewThread[];
+  selectedThreadRootId?: number | null;
+  onSelectThread?: (rootId: number) => void;
   loading: boolean;
   error: string | null;
   width: number;
@@ -116,7 +118,14 @@ export function PRDetail(props: {
         </box>
       )}
       {bodyEntries.map(renderEntry)}
-      {reviewThreads.length > 0 && <ReviewThreads threads={reviewThreads} width={props.width} />}
+      {reviewThreads.length > 0 && (
+        <ReviewThreads
+          threads={reviewThreads}
+          width={props.width}
+          selectedRootId={props.selectedThreadRootId}
+          onSelectThread={(thread) => props.onSelectThread?.(thread.rootId)}
+        />
+      )}
       {reviewThreads.length > 0 && activityEntries.length > 0 && (
         <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, paddingTop: 1 }}>
           <text fg={C.accent} attributes={TextAttributes.BOLD} content="ACTIVITY" />

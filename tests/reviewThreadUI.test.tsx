@@ -68,6 +68,32 @@ test("keeps separate threads separate and labels left-side comments", async () =
   expect(frame.indexOf("src/one.ts")).toBeLessThan(frame.indexOf("src/two.ts"));
 });
 
+test("marks the selected thread and reports mouse selection", async () => {
+  const threads = groupReviewThreads([
+    dto(1, { path: "src/one.ts" }),
+    dto(3, { path: "src/two.ts" }),
+  ]);
+  const selection = { rootId: null as number | null };
+  const setup = await testRender(
+    <ReviewThreads
+      threads={threads}
+      width={100}
+      selectedRootId={3}
+      onSelectThread={(thread) => { selection.rootId = thread.rootId; }}
+    />,
+    { width: 100, height: 30 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+
+  const frame = await setup.waitForFrame((value) => value.includes("src/two.ts"));
+  expect(frame).toContain("▸ src/two.ts");
+  expect(frame).toContain("◆ src/one.ts");
+
+  // The first thread starts below the section header and its top padding.
+  await setup.mockMouse.click(4, 2);
+  expect(selection.rootId).toBe(1);
+});
+
 test("shows a safe fallback when a comment has no usable diff hunk", async () => {
   const threads = groupReviewThreads([dto(1, { diff_hunk: "not a diff" })]);
   const setup = await testRender(<ReviewThreads threads={threads} width={40} />, { width: 40, height: 20 });

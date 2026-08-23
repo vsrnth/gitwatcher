@@ -5,7 +5,7 @@ import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation, fetchPullStack } from "./github/pr";
 import type { ReviewThread } from "./github/reviewThreads";
-import { postGeneralComment } from "./github/comments";
+import { postGeneralComment, replyToReviewThread } from "./github/comments";
 import type { PRStack } from "./github/stack";
 import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
@@ -29,6 +29,11 @@ type DetailTarget = {
   htmlUrl: string;
 };
 
+type CommentTarget = DetailTarget & {
+  reviewRootId: number | null;
+  label: string;
+};
+
 const LIST_MIN_WIDTH = 32;
 const DETAIL_MIN_WIDTH = 24;
 const DIVIDER_WIDTH = 1;
@@ -48,13 +53,14 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
 
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [reviewThreads, setReviewThreads] = useState<ReviewThread[]>([]);
+  const [selectedThreadRootId, setSelectedThreadRootId] = useState<number | null>(null);
   const [detailStack, setDetailStack] = useState<PRStack | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [composer, setComposer] = useState<CommentComposerState | null>(null);
-  const [commentTarget, setCommentTarget] = useState<DetailTarget | null>(null);
+  const [commentTarget, setCommentTarget] = useState<CommentTarget | null>(null);
   const [listWidthOverride, setListWidthOverride] = useState<number | null>(null);
   const [dividerHovered, setDividerHovered] = useState(false);
   const [dividerDragging, setDividerDragging] = useState(false);
@@ -68,6 +74,10 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   stateRef.current = state;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const reviewThreadsRef = useRef(reviewThreads);
+  reviewThreadsRef.current = reviewThreads;
+  const selectedThreadRootIdRef = useRef(selectedThreadRootId);
+  selectedThreadRootIdRef.current = selectedThreadRootId;
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const detailScrollOffsetsRef = useRef(new Map<string, number>());
   const activeDetailKeyRef = useRef<string | null>(null);
@@ -75,7 +85,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const diffOpeningRef = useRef(false);
   const composerRef = useRef<CommentComposerState | null>(null);
   composerRef.current = composer;
-  const commentTargetRef = useRef<DetailTarget | null>(null);
+  const commentTargetRef = useRef<CommentTarget | null>(null);
   commentTargetRef.current = commentTarget;
   // Synchronous mirror of the loaded target: updated when a load starts so late
   // async results can be dropped without waiting for a re-render.
@@ -101,6 +111,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     loadedTargetRef.current = key;
     setEntries([]);
     setReviewThreads([]);
+    setSelectedThreadRootId(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
@@ -140,6 +151,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       }
       setEntries(loaded);
       setReviewThreads(loadedThreads);
+      setSelectedThreadRootId(loadedThreads[0]?.rootId ?? null);
       props.store.markSeen(target.repo, target.number);
       dispatch({ type: "bump_lists" });
     } catch (e) {
@@ -252,7 +264,11 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     setComposer(posting);
     setCommentError(null);
     try {
-      await postGeneralComment(props.client, target.repo, target.number, body);
+      if (target.reviewRootId === null) {
+        await postGeneralComment(props.client, target.repo, target.number, body);
+      } else {
+        await replyToReviewThread(props.client, target.repo, target.number, target.reviewRootId, body);
+      }
     } catch (error) {
       setCommentError(error instanceof Error ? error.message : String(error));
       const retry = { stage: "compose" as const, body };
@@ -356,12 +372,50 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         return;
       case "c":
         if (props.client !== null && rowRef.current !== null) {
-          commentTargetRef.current = rowRef.current;
-          setCommentTarget(rowRef.current);
+          const target = {
+            ...rowRef.current,
+            reviewRootId: null,
+            label: `${rowRef.current.repo}#${rowRef.current.number}`,
+          };
+          commentTargetRef.current = target;
+          setCommentTarget(target);
           setCommentError(null);
           setComposer({ stage: "compose", body: "" });
         }
         return;
+      case "t": {
+        const row = rowRef.current;
+        const thread = reviewThreadsRef.current.find(
+          (candidate) => candidate.rootId === selectedThreadRootIdRef.current,
+        );
+        if (props.client !== null && row !== null && thread !== undefined) {
+          if (thread.orphaned) {
+            setCommentError("cannot reply to a thread whose root comment is unavailable");
+            return;
+          }
+          const target = {
+            ...row,
+            reviewRootId: thread.rootId,
+            label: `${row.repo}#${row.number} · thread ${thread.path ?? thread.rootId}`,
+          };
+          commentTargetRef.current = target;
+          setCommentTarget(target);
+          setCommentError(null);
+          setComposer({ stage: "compose", body: "" });
+        }
+        return;
+      }
+      case "[":
+      case "]": {
+        const threads = reviewThreadsRef.current;
+        if (threads.length === 0) return;
+        const index = Math.max(0, threads.findIndex((thread) => thread.rootId === selectedThreadRootIdRef.current));
+        const delta = key.name === "]" ? 1 : -1;
+        const next = (index + delta + threads.length) % threads.length;
+        selectedThreadRootIdRef.current = threads[next]!.rootId;
+        setSelectedThreadRootId(threads[next]!.rootId);
+        return;
+      }
     }
   });
 
@@ -422,6 +476,8 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
               stack={detailStack}
               entries={entries}
               reviewThreads={reviewThreads}
+              selectedThreadRootId={selectedThreadRootId}
+              onSelectThread={setSelectedThreadRootId}
               loading={detailLoading}
               error={detailError}
               width={detailWidth}
@@ -436,7 +492,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       </box>
       {composer !== null && commentTarget !== null && (
         <CommentComposer
-          target={`${commentTarget.repo}#${commentTarget.number}`}
+          target={commentTarget.label}
           state={composer}
           width={totalWidth}
           error={commentError}

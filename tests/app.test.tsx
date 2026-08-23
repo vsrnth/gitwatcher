@@ -313,6 +313,48 @@ test("App composes, confirms, and posts one pull request comment", async () => {
   await setup.waitForFrame((frame) => !frame.includes("CONFIRM COMMENT"));
 });
 
+test("App replies to the selected inline review thread", async () => {
+  const posted: Array<{ path: string; body: unknown }> = [];
+  const base = fakeGitHubClient([pr({})]);
+  const client = {
+    ...base,
+    api: async (path: string) => {
+      if (path.includes("/pulls/1/comments?")) {
+        return [{
+          id: 77,
+          user: { login: "reviewer" },
+          body: "Could this be clearer?",
+          created_at: "2026-02-03T00:00:00Z",
+          path: "src/widget.ts",
+          diff_hunk: "@@ -1 +1 @@\n-old\n+new",
+          line: 1,
+          side: "RIGHT",
+        }];
+      }
+      return base.api(path);
+    },
+    post: async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { id: 100, body: (body as { body: string }).body };
+    },
+  } as unknown as GitHubClient;
+  const { setup } = await renderApp(client);
+
+  await waitForKeyword(setup, "REVIEW THREADS");
+  setup.mockInput.pressKey("t");
+  await setup.waitForFrame((frame) => frame.includes("thread src/widget.ts"));
+  await setup.mockInput.typeText("Yes, updated now.");
+  setup.mockInput.pressKey("s", { ctrl: true });
+  await setup.waitForFrame((frame) => frame.includes("CONFIRM COMMENT"));
+  setup.mockInput.pressKey("y");
+  for (let i = 0; i < 40 && posted.length === 0; i++) await Bun.sleep(10);
+
+  expect(posted).toEqual([{
+    path: "/repos/o/r/pulls/1/comments/77/replies",
+    body: { body: "Yes, updated now." },
+  }]);
+});
+
 test("failed load keeps unread; moving away and back retries and clears it", async () => {
   const rows = TWO_ROWS.map((o) => pr(o));
   const base = fakeGitHubClient(rows);

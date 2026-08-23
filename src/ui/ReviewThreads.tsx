@@ -94,7 +94,13 @@ function CommentBody(props: { comment: ReviewComment; width: number }) {
   );
 }
 
-function Thread(props: { thread: ReviewThread; width: number; index: number }) {
+function Thread(props: {
+  thread: ReviewThread;
+  width: number;
+  index: number;
+  selected: boolean;
+  onSelect?: (thread: ReviewThread) => void;
+}) {
   const root = props.thread.comments.find((comment) => comment.id === props.thread.rootId)
     ?? props.thread.comments[0];
   const hunkComment = root ?? props.thread.comments[0];
@@ -108,10 +114,17 @@ function Thread(props: { thread: ReviewThread; width: number; index: number }) {
   return (
     <box
       key={`${props.thread.rootId}-${props.index}`}
-      style={{ flexDirection: "column", flexShrink: 0, paddingTop: 1, paddingBottom: 1 }}
+      style={{
+        flexDirection: "column",
+        flexShrink: 0,
+        paddingTop: 1,
+        paddingBottom: 1,
+        backgroundColor: props.selected ? C.selBg : undefined,
+      }}
+      onMouseDown={() => props.onSelect?.(props.thread)}
     >
       <box style={{ height: 1, flexShrink: 0, flexDirection: "row" }}>
-        <text fg={C.accent} content="◆ " />
+        <text fg={props.selected ? C.accent : C.dimmer} content={props.selected ? "▸ " : "◆ "} />
         <text
           fg={C.blue}
           attributes={TextAttributes.BOLD}
@@ -150,7 +163,12 @@ function Thread(props: { thread: ReviewThread; width: number; index: number }) {
 }
 
 /** Renders independent GitHub inline-review conversations, each with its own hunk. */
-export function ReviewThreads(props: { threads: ReviewThread[]; width?: number }) {
+export function ReviewThreads(props: {
+  threads: ReviewThread[];
+  width?: number;
+  selectedRootId?: number | null;
+  onSelectThread?: (thread: ReviewThread) => void;
+}) {
   const width = Math.max(1, props.width ?? 80);
   return (
     <box style={{ flexDirection: "column", flexGrow: 1, flexShrink: 0 }}>
@@ -162,7 +180,16 @@ export function ReviewThreads(props: { threads: ReviewThread[]; width?: number }
           <text fg={C.dimmer} content="No inline review threads" />
         </box>
       ) : (
-        props.threads.map((thread, index) => <Thread key={`${thread.rootId}-${index}`} thread={thread} width={width} index={index} />)
+        props.threads.map((thread, index) => (
+          <Thread
+            key={`${thread.rootId}-${index}`}
+            thread={thread}
+            width={width}
+            index={index}
+            selected={props.selectedRootId === thread.rootId}
+            onSelect={props.onSelectThread}
+          />
+        ))
       )}
     </box>
   );
