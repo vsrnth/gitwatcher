@@ -144,6 +144,69 @@ describe("parsePRStack", () => {
 });
 
 describe("fetchConversation", () => {
+  test("uses public profile names across the PR conversation", async () => {
+    mockFetch((url, init) => {
+      if (url.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body)) as { query: string; variables?: { ids?: string[] } };
+        if (body.query.includes("ProfileNames")) {
+          const names: Record<string, string> = {
+            U_AUTHOR: "bob",
+            U_COMMENT: "Robert Commenter",
+            U_REVIEW: "Carol Reviewer",
+            U_INLINE: "Dana Inline",
+          };
+          return jsonResponse(200, {
+            data: { nodes: body.variables?.ids?.map((id) => ({ id, name: names[id], login: id })) ?? [] },
+          });
+        }
+        return jsonResponse(200, {
+          data: {
+            repository: {
+              pullRequest: {
+                reviewThreads: {
+                  nodes: [{ isResolved: false, isOutdated: false, comments: { nodes: [{ databaseId: 12 }] } }],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        });
+      }
+      if (url.includes("/pulls/42/comments?")) {
+        return jsonResponse(200, [{
+          ...reviewComment(12, "2026-03-01T05:00:00Z"),
+          user: { login: "dana", node_id: "U_INLINE" },
+        }]);
+      }
+      if (url.includes("/pulls/42/reviews?")) {
+        return jsonResponse(200, [{
+          ...review(5, "APPROVED", { at: "2026-03-02T00:00:00Z", body: "lgtm" }),
+          user: { login: "carol", node_id: "U_REVIEW" },
+        }]);
+      }
+      if (url.endsWith("/pulls/42")) {
+        return jsonResponse(200, {
+          user: { login: "alice", node_id: "U_AUTHOR" },
+          body: "PR body",
+          created_at: "2026-03-01T00:00:00Z",
+        });
+      }
+      return jsonResponse(200, [{
+        ...comment(9, "2026-03-01T06:00:00Z"),
+        user: { login: "bob", node_id: "U_COMMENT" },
+      }]);
+    });
+
+    const conversation = await fetchConversation(new GitHubClient("t"), "o/r", 42);
+
+    expect(conversation.entries.map((entry) => entry.author)).toEqual([
+      "bob",
+      "Robert Commenter",
+      "Carol Reviewer",
+    ]);
+    expect(conversation.reviewThreads[0]!.comments[0]!.author).toBe("Dana Inline");
+  });
+
   test("issues four parallel requests and assembles Conversation", async () => {
     mockFetch((url) => {
       if (url.endsWith("/graphql")) {

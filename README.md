@@ -46,6 +46,8 @@ number.
   range highlighted. General comments and review events stay in Activity.
 - Descriptions and comments render Markdown plus GitHub's common embedded HTML
   elements, including changelog details, headings, lists, code, and links.
+- Conversation headers prefer each author's public GitHub profile name and
+  fall back to their username when no name is available.
 - `d` opens the selected PR patch in Hunk when `hunk` is installed.
 - `c` writes a general PR comment. `[` / `]` selects an inline thread and `t`
   replies to it. Use `Ctrl+S` to review either message, then `y` to post, `e`

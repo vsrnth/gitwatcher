@@ -6,12 +6,14 @@
  * conversation, rather than to the PR's chronological activity feed.
  */
 
+import { userDisplayName, type GitHubUserDto } from "./userNames";
+
 export type DiffSide = "LEFT" | "RIGHT";
 export type ReviewSubjectType = "line" | "file";
 
 export type PullReviewCommentDto = {
   id: number;
-  user?: { login?: string | null } | null;
+  user?: GitHubUserDto | null;
   body?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -81,7 +83,7 @@ function nullableString(value: string | null | undefined): string | null {
 export function normalizeReviewComment(dto: PullReviewCommentDto): ReviewComment {
   return {
     id: dto.id,
-    author: dto.user?.login ?? "unknown",
+    author: userDisplayName(dto.user),
     body: dto.body ?? "",
     createdAt: dto.created_at ?? "",
     updatedAt: dto.updated_at ?? dto.created_at ?? "",

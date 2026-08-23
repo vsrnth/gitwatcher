@@ -283,7 +283,8 @@ test("timeline format upgrade invalidates cached conversations once", () => {
   s.close();
 
   s = Store.open(dbPath);
-    expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], reviewThreads: [], fresh: false });
+  expect(s.getMeta("timeline_format_version")).toBe("4");
+  expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], reviewThreads: [], fresh: false });
   s.saveTimeline("a/b", 1, "2026-01-01T00:00:00Z", [entry("new", "comment", "2026-01-01T00:00:00Z")]);
   s.close();
 

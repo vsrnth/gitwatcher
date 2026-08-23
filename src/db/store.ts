@@ -6,7 +6,7 @@ import { FEEDS, type CIStatus, type Feed, type FeedDelta, type PRAttention, type
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 
-const TIMELINE_FORMAT_VERSION = "3";
+const TIMELINE_FORMAT_VERSION = "4";
 
 function parseStoredLabels(raw: string | null): PRLabel[] {
   if (!raw) return [];

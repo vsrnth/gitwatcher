@@ -6,14 +6,15 @@ import {
   type PullReviewCommentDto,
   type ReviewThread,
 } from "./reviewThreads";
+import { fetchUserDisplayNames, userDisplayName, type GitHubUserDto } from "./userNames";
 
-export type IssueCommentDto = { id: number; user: { login: string }; body: string; created_at: string };
+export type IssueCommentDto = { id: number; user?: GitHubUserDto | null; body: string; created_at: string };
 
 export type { PullReviewCommentDto } from "./reviewThreads";
 
 export type PullReviewDto = {
   id: number;
-  user: { login: string };
+  user?: GitHubUserDto | null;
   body: string | null;
   submitted_at?: string | null;
   state: string;
@@ -22,7 +23,7 @@ export type PullReviewDto = {
 const PAGE_SIZE = 100;
 
 type PullDto = {
-  user?: { login?: string };
+  user?: GitHubUserDto;
   body: string | null;
   created_at: string;
   updated_at?: string;
@@ -61,14 +62,14 @@ export function mergeTimeline(
     ...comments.map((c) => ({
       id: `comment:${c.id}`,
       kind: "comment" as const,
-      author: c.user.login,
+      author: userDisplayName(c.user),
       submittedAt: c.created_at,
       text: c.body,
     })),
     ...reviews.map((r) => ({
       id: `review:${r.id}`,
       kind: "review" as const,
-      author: r.user.login,
+      author: userDisplayName(r.user),
       submittedAt: r.submitted_at ?? "",
       text: r.body ? `[${r.state}] ${r.body}` : `[${r.state}]`,
     })),
@@ -206,18 +207,37 @@ export async function fetchConversation(client: GitHubClient, repo: string, numb
     fetchReviewComments(client, repo, number),
   ]);
   const threads = groupReviewThreads(reviewComments);
-  try {
-    await enrichReviewThreads(client, repo, number, threads);
-  } catch {
-    // GraphQL is an optional enrichment. REST conversation data remains usable
-    // for tokens/scopes where the connection is unavailable.
+  const authorUsers = [
+    pull.user,
+    ...comments.map((comment) => comment.user),
+    ...reviews.map((review) => review.user),
+    ...reviewComments.map((comment) => comment.user),
+  ];
+  const [names] = await Promise.all([
+    fetchUserDisplayNames(client, authorUsers),
+    enrichReviewThreads(client, repo, number, threads).catch(() => {
+      // Thread state is optional enrichment. REST data remains usable for
+      // tokens/scopes where the GraphQL connection is unavailable.
+    }),
+  ]);
+  for (const user of authorUsers) {
+    const login = user?.login?.trim();
+    const name = login ? names.get(login) : undefined;
+    if (user && name) user.name = name;
+  }
+  const entries = mergeTimeline(
+    { author: userDisplayName(pull.user), body: pull.body, createdAt: pull.created_at },
+    comments,
+    reviews,
+  );
+  const reviewCommentsById = new Map(reviewComments.map((comment) => [comment.id, comment]));
+  for (const thread of threads) {
+    for (const comment of thread.comments) {
+      comment.author = userDisplayName(reviewCommentsById.get(comment.id)?.user);
+    }
   }
   return {
-    entries: mergeTimeline(
-      { author: pull.user?.login ?? "unknown", body: pull.body, createdAt: pull.created_at },
-      comments,
-      reviews,
-    ),
+    entries,
     reviewThreads: threads,
     updatedAt: pull.updated_at ?? pull.created_at,
     body: pull.body,
