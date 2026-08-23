@@ -25,10 +25,11 @@ export function CommentComposer(props: {
 
   if (props.state.stage === "confirm" || props.state.stage === "posting") {
     const posting = props.state.stage === "posting";
+    const previewLines = props.state.body.split("\n");
     return (
       <box
         style={{
-          height: 6,
+          height: 8,
           flexShrink: 0,
           flexDirection: "column",
           border: true,
@@ -43,10 +44,16 @@ export function CommentComposer(props: {
           attributes={TextAttributes.BOLD}
           content={truncate(`${posting ? "POSTING" : "CONFIRM COMMENT"} · ${props.target}`, innerWidth)}
         />
-        <text fg={C.fg} content={truncate(props.state.body.replaceAll("\n", " ↵ "), innerWidth)} />
+        <scrollbox style={{ height: 4, flexShrink: 0 }}>
+          {previewLines.map((line, index) => (
+            <text key={index} fg={C.fg} content={truncate(line || " ", innerWidth)} />
+          ))}
+        </scrollbox>
         <text
           fg={C.dim}
-          content={posting ? "Sending once; this request is not retried…" : "y post · e edit · esc cancel"}
+          content={posting
+            ? "Sending once; this request is not retried…"
+            : `y post · e edit · esc cancel · ${previewLines.length} line${previewLines.length === 1 ? "" : "s"}`}
         />
         {props.error !== null && <text fg={C.red} content={truncate(props.error, innerWidth)} />}
       </box>
