@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHubClient } from "../src/github/client";
-import { fetchFeed, feedQuery, parseRepoFullName } from "../src/github/search";
+import { fetchFeed, feedQuery, parseRepoFullName, REPO_QUERY_CHUNK_SIZE } from "../src/github/search";
 import type { Feed } from "../src/types";
 
 type Call = { url: string };
@@ -194,5 +194,18 @@ describe("fetchFeed", () => {
     expect(calls.filter((call) => call.url.includes("/search/issues")).length).toBe(2);
     expect(result.map((pr) => `${pr.repo}#${pr.number}`)).toEqual(["octo/widget#1", "octo/widget#2"]);
     expect(result[0]!.updatedAt).toBe("2026-03-03T00:00:00Z");
+  });
+
+  test("chunks configured repository scopes for account-specific feeds", async () => {
+    const repos = Array.from({ length: REPO_QUERY_CHUNK_SIZE + 1 }, (_, i) => `owner/repo-${i}`);
+    mockFetch(() => searchResponse([]));
+    const client = new GitHubClient("t");
+
+    await fetchFeed(client, "mentions", { repos });
+
+    expect(calls).toHaveLength(2);
+    expect(calls.every((call) => call.url.includes(encodeURIComponent("mentions:@me")))).toBe(true);
+    expect(calls[0]!.url).toContain(encodeURIComponent("repo:owner/repo-0"));
+    expect(calls[1]!.url).toContain(encodeURIComponent(`repo:owner/repo-${REPO_QUERY_CHUNK_SIZE}`));
   });
 });

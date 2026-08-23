@@ -83,10 +83,9 @@ function toSummary(it: SearchItem): PRSummary | null {
 export async function fetchFeed(client: GitHubClient, feed: Feed, config?: GitWatcherConfig): Promise<PRSummary[]> {
   const repos = feed === "all" ? config?.repos ?? (await fetchAccessibleRepos(client)) : config?.repos ?? [];
   if (feed === "all" && repos.length === 0) return [];
-  const queryConfigs =
-    feed === "all"
-      ? chunks(repos, REPO_QUERY_CHUNK_SIZE).map((chunk) => ({ repos: chunk }))
-      : [config];
+  const queryConfigs = repos.length
+    ? chunks(repos, REPO_QUERY_CHUNK_SIZE).map((chunk) => ({ repos: chunk }))
+    : [config];
   const summaries: PRSummary[] = [];
   for (const queryConfig of queryConfigs) {
     for (let page = 1; page <= MAX_PAGES; page++) {
@@ -109,5 +108,7 @@ export async function fetchFeed(client: GitHubClient, feed: Feed, config?: GitWa
     if (!previous || summary.updatedAt > previous.updatedAt) deduped.set(key, summary);
   }
   const result = [...deduped.values()];
-  return feed === "all" ? result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : result;
+  return queryConfigs.length > 1 || feed === "all"
+    ? result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    : result;
 }
