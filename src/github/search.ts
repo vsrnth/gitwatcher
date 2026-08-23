@@ -11,14 +11,10 @@ const FEED_QUALIFIERS: Record<Feed, string> = {
   mentions: "mentions:@me",
   mine: "author:@me",
   involves: "involves:@me",
-  all: "",
 };
 
 export function feedQuery(feed: Feed, config?: GitWatcherConfig): string {
   const accountQualifier = FEED_QUALIFIERS[feed];
-  // An All query must always carry repository qualifiers. fetchFeed discovers
-  // the account's accessible repositories before constructing it.
-  if (feed === "all" && !config?.repos.length) return "";
   const repoQualifier = config?.repos.length
     ? `(${config.repos.map((repo) => `repo:${repo}`).join(" OR ")})`
     : "";
@@ -43,23 +39,6 @@ type SearchItem = {
   pull_request?: unknown;
   labels?: unknown;
 };
-
-type AccessibleRepo = { full_name?: string };
-
-export async function fetchAccessibleRepos(client: GitHubClient): Promise<string[]> {
-  const repos: string[] = [];
-  for (let page = 1; ; page++) {
-    const path =
-      `/user/repos?affiliation=owner%2Ccollaborator%2Corganization_member` +
-      `&per_page=100&page=${page}`;
-    const pageRepos = await client.api<AccessibleRepo[]>(path);
-    for (const repo of pageRepos) {
-      if (repo.full_name && !repos.includes(repo.full_name)) repos.push(repo.full_name);
-    }
-    if (pageRepos.length < 100) break;
-  }
-  return repos;
-}
 
 function chunks<T>(values: T[], size: number): T[][] {
   const result: T[][] = [];
@@ -94,8 +73,7 @@ function toSummary(it: SearchItem): PRSummary | null {
 }
 
 export async function fetchFeed(client: GitHubClient, feed: Feed, config?: GitWatcherConfig): Promise<PRSummary[]> {
-  const repos = feed === "all" ? config?.repos ?? (await fetchAccessibleRepos(client)) : config?.repos ?? [];
-  if (feed === "all" && repos.length === 0) return [];
+  const repos = config?.repos ?? [];
   const queryConfigs = repos.length
     ? chunks(repos, REPO_QUERY_CHUNK_SIZE).map((chunk) => ({ repos: chunk }))
     : [config];
@@ -121,7 +99,7 @@ export async function fetchFeed(client: GitHubClient, feed: Feed, config?: GitWa
     if (!previous || summary.updatedAt > previous.updatedAt) deduped.set(key, summary);
   }
   const result = [...deduped.values()];
-  return queryConfigs.length > 1 || feed === "all"
+  return queryConfigs.length > 1
     ? result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     : result;
 }

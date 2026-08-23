@@ -71,7 +71,6 @@ describe("feedQuery", () => {
       mentions: "is:pr state:open mentions:@me",
       mine: "is:pr state:open author:@me",
       involves: "is:pr state:open involves:@me",
-      all: "",
     };
     for (const feed of Object.keys(expected) as Feed[]) {
       expect(feedQuery(feed)).toBe(expected[feed]);
@@ -80,7 +79,6 @@ describe("feedQuery", () => {
 
   test("scopes every feed at the GitHub query level when repos are configured", () => {
     const config = { repos: ["octo/widget", "acme/portal"] };
-    expect(feedQuery("all", config)).toBe("is:pr state:open (repo:octo/widget OR repo:acme/portal)");
     expect(feedQuery("mentions", config)).toBe(
       "is:pr state:open mentions:@me (repo:octo/widget OR repo:acme/portal)",
     );
@@ -172,53 +170,11 @@ describe("fetchFeed", () => {
     mockFetch(() => searchResponse([item(1)]));
     const client = new GitHubClient("t");
 
-    await fetchFeed(client, "all", { repos: ["octo/widget", "acme/portal"] });
+    await fetchFeed(client, "mentions", { repos: ["octo/widget", "acme/portal"] });
 
     expect(calls[0]!.url).toContain(
-      encodeURIComponent("is:pr state:open (repo:octo/widget OR repo:acme/portal)"),
+      encodeURIComponent("is:pr state:open mentions:@me (repo:octo/widget OR repo:acme/portal)"),
     );
-  });
-
-  test("discovers accessible repositories before querying an unconfigured All feed", async () => {
-    mockFetch((url) => {
-      if (url.includes("/user/repos?")) {
-        return new Response(JSON.stringify([{ full_name: "octo/widget" }]), { status: 200 });
-      }
-      return searchResponse([item(1)]);
-    });
-    const client = new GitHubClient("t");
-
-    expect(await fetchFeed(client, "all")).toEqual([summary(1, "user-1", 1)]);
-    expect(calls[0]!.url).toContain("/user/repos?");
-    expect(calls[1]!.url).toContain(encodeURIComponent("is:pr state:open (repo:octo/widget)"));
-  });
-
-  test("returns empty All when the account has no accessible repositories", async () => {
-    mockFetch(() => new Response(JSON.stringify([]), { status: 200 }));
-    const client = new GitHubClient("t");
-
-    expect(await fetchFeed(client, "all")).toEqual([]);
-    expect(calls).toHaveLength(1);
-  });
-
-  test("chunks All queries and merges duplicate PRs by repository and number", async () => {
-    const repos = Array.from({ length: 13 }, (_, i) => `owner/repo-${i}`);
-    mockFetch((url) => {
-      if (url.includes("/user/repos?")) {
-        return new Response(JSON.stringify(repos.map((full_name) => ({ full_name }))), { status: 200 });
-      }
-      const pageItems = url.includes("repo-0")
-        ? [item(1, { updated_at: "2026-03-03T00:00:00Z" })]
-        : [item(1, { updated_at: "2026-03-02T00:00:00Z" }), item(2, { updated_at: "2026-03-01T00:00:00Z" })];
-      return searchResponse(pageItems);
-    });
-    const client = new GitHubClient("t");
-
-    const result = await fetchFeed(client, "all");
-
-    expect(calls.filter((call) => call.url.includes("/search/issues")).length).toBe(2);
-    expect(result.map((pr) => `${pr.repo}#${pr.number}`)).toEqual(["octo/widget#1", "octo/widget#2"]);
-    expect(result[0]!.updatedAt).toBe("2026-03-03T00:00:00Z");
   });
 
   test("chunks configured repository scopes for account-specific feeds", async () => {

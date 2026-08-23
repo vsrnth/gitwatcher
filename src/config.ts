@@ -26,9 +26,7 @@ function parseConfig(text: string): GitWatcherConfig {
 
 /**
  * Read the optional JSON config. Missing config intentionally means no
- * allowlist, preserving the four account-scoped feeds' existing queries.
- * The All feed discovers the authenticated user's accessible repositories
- * when this list is empty.
+ * allowlist, preserving the account-scoped feeds' existing queries.
  * A macOS Application Support file is accepted as a migration-friendly
  * fallback when the XDG-style file is absent.
  */

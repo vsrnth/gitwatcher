@@ -67,7 +67,6 @@ describe("sweep", () => {
       mentions: [pr("c/d", 2, "2026-01-02T00:00:00Z")],
       mine: [pr("e/f", 3, "2026-01-03T00:00:00Z")],
       involves: [pr("g/h", 4, "2026-01-04T00:00:00Z")],
-      all: [pr("i/j", 5, "2026-01-05T00:00:00Z")],
     });
 
     const result = await sweep(client, store, { suppressNotify: true, fetchFeedImpl: impl });
@@ -148,7 +147,6 @@ describe("sweep", () => {
         mentions: [pr("a/b", 2, "2026-01-01T00:00:00Z")],
         mine: [pr("a/b", 3, "2026-01-01T00:00:00Z")],
         involves: [pr("a/b", 4, "2026-01-01T00:00:00Z")],
-        all: [pr("a/b", 5, "2026-01-01T00:00:00Z")],
       }),
     });
     expect(spawned).toBe(0);
