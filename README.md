@@ -3,6 +3,11 @@
 gitwatcher is a terminal GitHub pull-request monitor. Authenticate with
 `gh auth login` (or `GH_TOKEN`) and run `bun run src/index.tsx`.
 
+The app has five feeds: Review, Mentions, Mine, Involves, and All. `All`
+means every open PR in the authenticated account's accessible repositories;
+it never means every public PR on GitHub. Pull-request labels appear as compact,
+GitHub-colored badges beside each title.
+
 ## Repository allowlist
 
 The `All` feed searches every open PR in repositories accessible to the
@@ -23,4 +28,24 @@ the scope, add up to 16 repositories to the human-editable JSON file at
 
 On macOS, `~/Library/Application Support/gitwatcher/config.json` is also read
 as a fallback. The allowlist is applied inside every GitHub search query, so
-the app never downloads a global result set and filters it locally.
+the app never downloads a global result set and filters it locally. Longer
+allowlists are split into bounded searches and merged by repository and PR
+number.
+
+## Review and comment workflow
+
+- `j` / `k` moves between PRs; keys `1` through `5` select a feed.
+- Inline review conversations are grouped by their top-level comment and file.
+  Their diff hunk is shown directly in the reader, with the commented line or
+  range highlighted. General comments and review events stay in Activity.
+- `d` opens the selected PR patch in Hunk when `hunk` is installed.
+- `c` writes a general PR comment. `[` / `]` selects an inline thread and `t`
+  replies to it. Use `Ctrl+S` to review either message, then `y` to post, `e`
+  to edit, or `Esc` to cancel.
+
+Comment POSTs are never automatically retried: if a request times out after
+GitHub accepts it, retrying could create a duplicate. Hunk's notes are local to
+its review session and are not GitHub comments, so gitwatcher posts through the
+GitHub API directly. Creating a brand-new inline comment still needs a native
+diff-line selection flow; the current Hunk handoff cannot return its selection
+to gitwatcher.

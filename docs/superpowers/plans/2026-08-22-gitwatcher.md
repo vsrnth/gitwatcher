@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A Bun + OpenTUI React terminal app tracking four GitHub PR feeds with a SQLite cache, 5-minute polling, desktop notifications, and an in-terminal conversation reader.
+**Goal:** A Bun + OpenTUI React terminal app tracking five GitHub PR feeds with a SQLite cache, 5-minute polling, desktop notifications, and an in-terminal review reader.
 
 **Architecture:** Data layer (`bun:sqlite` store) is the source of truth for the UI; a poller writes search results into it; components read from the store and re-query on a version counter. GitHub access goes through one client module with retry/backoff. All key handling is one global `useKeyboard`.
 
@@ -20,7 +20,7 @@
 - DB path: `$XDG_STATE_HOME/gitwatcher/gitwatcher.db`, default base `~/.local/state`. `schema_version=1`; on version mismatch or corruption delete `gitwatcher.db`, `-wal`, `-shm` and recreate.
 - Unread = `updated_at > COALESCE(seen_at, '')`. Opening detail sets `seen_at = updated_at`.
 - Notifications: first sweep after launch never notifies; later sweeps emit one grouped `notify-send -a gitwatcher "gitwatcher" "<count> updated:\n<up to 3 keys>"` plus BEL (`\x07`) to stdout, best-effort. Toggle persists as `meta.notifications_enabled` = `"1"`/`"0"` (absent means enabled).
-- Every API request: headers `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: gitwatcher`; timeout via `AbortSignal.timeout(15_000)`; record `x-ratelimit-remaining`/`-reset`.
+- Every API request: headers `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`, `User-Agent: gitwatcher`; timeout via `AbortSignal.timeout(15_000)`; record `x-ratelimit-remaining`/`-reset`.
 - Retry policy: network errors, timeouts, and HTTP 5xx retry up to 3 extra attempts with backoff 1 s / 2 s / 4 s. `RateLimitError` carrying `retryAfterSec <= 30` is waited out once inside that budget; harder rate limits throw immediately. Other 4xx throw immediately.
 - Tests import from `bun:test`. UI render tests use `testRender` from `@opentui/react/test-utils` and `mockInput.pressKey/pressEnter/pressArrow` + `captureCharFrame()` from the returned setup.
 - Commit after every task. Never add dependencies beyond the list above.
@@ -561,7 +561,7 @@ The app now renders a persistent two-pane master–detail layout (commit
 `feat: split-pane master-detail ui`); the mode-switching flow from Task 9 is
 retired. Remaining work:
 
-- [ ] **Live smoke under PTY with real auth**: verify `gh auth token`, launch `bun run src/index.tsx`, confirm all four feeds populate from live search results, `j/k` swaps the reader, `o` opens the browser, `n` toggles + persists, `r` refreshes, `q` quits cleanly.
+- [ ] **Live smoke under PTY with real auth**: verify `gh auth token`, launch `bun run src/index.tsx`, confirm all five feeds populate from live search results, `j/k` swaps the reader, `o` opens the browser, `n` toggles + persists, `r` refreshes, `q` quits cleanly.
 - [ ] **Resize handling**: pane widths derive from `renderer.width` at render time; exercise a real terminal resize (narrow <80 and wide >200 cols) and verify column alignment, truncation, and the divider hold.
 - [x] **Reader line overflow**: `<markdown>` output wider than the right pane currently clips; decide between enabling wrap in the scrollbox/markdown component or clipping with a visual continuation marker, then cover with a render test using a long body.
 - [x] **Detail scroll memory**: reader resets to top on selection change; optionally remember scroll offset per `(repo, number)` while navigating back and forth within a session.
@@ -609,6 +609,43 @@ features.
   detail views, with cache persistence and malformed-data suppression.
 - [x] Show compact `⛓position/size` badges in PR rows and refresh stack metadata once for
   conversations cached before stack support, while caching known non-stack results.
+
+### Repository-scoped All feed
+
+- [x] Add an All tab that searches open PRs only in repositories available to the authenticated
+  account, keeping Mine as the authored-by-you view.
+- [x] Load an optional JSON repository allowlist from the XDG config path, with a macOS Application
+  Support fallback, validation, de-duplication, and setup-screen guidance.
+- [x] Apply the allowlist to every feed, split larger scopes into bounded searches, and merge results
+  deterministically without ever issuing a global public-PR query.
+
+### Inline review conversations
+
+- [x] Preserve review-comment paths, diff hunks, line ranges, sides, commit metadata, and reply IDs.
+- [x] Keep inline review comments out of the flat activity timeline and group them into independent
+  top-level conversations, including defensive handling for missing parents and reply cycles.
+- [x] Render file-specific comment trees with unified-diff context, old/new line numbers, semantic
+  addition/deletion colors, and an explicit highlight on the commented line range.
+- [x] Cache review threads with the conversation and invalidate pre-thread timeline caches.
+- [ ] Enrich threads through GitHub GraphQL for authoritative resolved/outdated badges; REST does not
+  expose those states, so the UI currently omits unknown badges.
+
+### Comment posting
+
+- [x] Add a multiline terminal composer for general PR comments with preview, explicit confirmation,
+  edit/cancel controls, error recovery, and a refresh after success.
+- [x] Post directly through GitHub's issue-comment endpoint and make mutation requests single-attempt
+  to prevent duplicate comments after ambiguous timeouts.
+- [x] Add the direct API wrapper for replying to a top-level inline review thread.
+- [x] Add mouse and keyboard thread focus/navigation and connect the reply wrapper to the composer.
+- [ ] Add native diff-line/range selection before enabling creation of brand-new inline comments.
+  Hunk session notes remain local and its process handoff does not return a selected line to gitwatcher.
+
+### Pull-request labels
+
+- [x] Parse label names and colors from GitHub search results and persist them in the PR cache.
+- [x] Migrate existing schema-v1 databases in place without discarding cached PR or timeline data.
+- [x] Render compact, colored, width-aware label badges beside PR titles.
 
 ## Working convention
 
