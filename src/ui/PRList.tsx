@@ -89,17 +89,21 @@ export function PRList(props: {
     else groups.push({ repo: row.repo, rows: [row] });
   }
 
+  // Columns must be sized for the whole pane, not independently per repo.
+  // Otherwise a larger PR number or a stack in one group shifts only that
+  // group's rows and produces a visibly jagged queue.
+  const numberWidth = Math.max(4, ...props.rows.map((row) => `#${row.number}`.length + 1));
+  const metaWidth = Math.max(12, ...props.rows.map((row) => rightPart(row, now).length));
+  const stackWidth = 7;
+  const hasStack = props.rows.some((row) => row.stack !== null && row.stack !== undefined);
+  const stackColumns = hasStack ? stackWidth + 1 : 0;
+  const fixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
+
   let rowIndex = -1;
   return (
     <box style={{ flexDirection: "column" }}>
       {groups.map((group) => {
         const seen = group.rows.filter((r) => !r.unread).length;
-        const numberWidth = Math.max(4, ...group.rows.map((r) => `#${r.number}`.length + 1));
-        const metaWidth = Math.max(12, ...group.rows.map((r) => rightPart(r, now).length));
-        const stackWidth = 7;
-        const hasStack = group.rows.some((r) => r.stack !== null && r.stack !== undefined);
-        const stackColumns = hasStack ? stackWidth + 1 : 0;
-        const fixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
         const groupLabel = truncate(` ▸ ${group.repo}`, Math.max(0, props.width - 8));
         const color = repoColor(group.repo);
         return (

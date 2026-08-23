@@ -137,6 +137,33 @@ test("PRList makes native stack membership visible on the row", async () => {
   expect(standaloneLine).not.toContain("⛓");
 });
 
+test("PRList aligns number and stack columns across repository groups", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "mine", [
+    pr({ repo: "one/repo", number: 12345, title: "Wide number" }),
+    pr({ repo: "one/repo", number: 2379, title: "Regular number" }),
+    pr({
+      repo: "two/repo",
+      number: 2323,
+      title: "Stacked elsewhere",
+      stack: { number: 2323, size: 4, position: 2, base: { ref: "main" } },
+    }),
+    pr({ repo: "three/repo", number: 2179, title: "Standalone elsewhere" }),
+  ]);
+
+  const frame = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={80} feed="mine" />, 8);
+  const lines = frame.split("\n");
+  const numberColumn = (number: number) => lines.find((line) => line.includes(`#${number}`))?.indexOf("#") ?? -1;
+  const columns = [2379, 2323, 2179].map(numberColumn);
+
+  expect(columns.every((column) => column >= 0)).toBe(true);
+  expect(new Set(columns).size).toBe(1);
+  const stackedTitleColumn = lines.find((line) => line.includes("Stacked elsewhere"))?.indexOf("Stacked elsewhere");
+  const standaloneTitleColumn = lines.find((line) => line.includes("Standalone elsewhere"))?.indexOf("Standalone elsewhere");
+  expect(standaloneTitleColumn).toBe(stackedTitleColumn);
+});
+
 test("PRList shows colored labels and truncates them to row width", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());
