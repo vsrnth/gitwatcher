@@ -72,11 +72,11 @@ export function PRDetail(props: {
     const shown = truncate(mid, midWidth).padEnd(midWidth);
     return (
       <box key={entry.id} style={{ flexDirection: "column", flexShrink: 0 }}>
-        <box style={{ height: 1, flexShrink: 0, flexDirection: "row" }}>
-          <text fg={KIND_FG[entry.kind]} content={KIND_MARKER[entry.kind]} />
-          <text fg={DETAIL_SEPARATOR} content="├──" />
-          <text fg={DETAIL_META} content={shown} />
-          <text fg={DETAIL_SEPARATOR} content="──┤" />
+        <box style={{ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: C.bg }}>
+          <text selectable={false} bg={C.bg} fg={KIND_FG[entry.kind]} content={KIND_MARKER[entry.kind]} />
+          <text selectable={false} bg={C.bg} fg={DETAIL_SEPARATOR} content="├──" />
+          <text selectable={false} bg={C.bg} fg={DETAIL_META} content={shown} />
+          <text selectable={false} bg={C.bg} fg={DETAIL_SEPARATOR} content="──┤" />
         </box>
         {body.trim().length > 0 && (
           <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>

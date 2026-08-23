@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { CodeRenderable, ScrollBoxRenderable } from "@opentui/core";
+import { CodeRenderable, ScrollBoxRenderable, TextRenderable } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { PRDetail } from "../src/ui/PRDetail";
 import { MARKDOWN_SYNTAX_STYLE } from "../src/ui/syntaxTheme";
@@ -199,6 +199,36 @@ test("PRDetail keeps status-only reviews to one compact row", async () => {
   expect(eventLines).toHaveLength(1);
   expect(eventLines[0]).toContain("dana · review (CHANGES REQUESTED) · 2026-01-04T00:00:00Z");
   expect(frame).not.toContain("[CHANGES_REQUESTED]");
+});
+
+test("PRDetail review headers cannot retain a text-selection caret", async () => {
+  const setup = await renderDetailNode(
+    <PRDetail
+      {...detailProps()}
+      entries={[{
+        id: "review:3",
+        kind: "review",
+        author: "sheminanto",
+        submittedAt: "2026-08-04T05:53:23Z",
+        text: "[COMMENTED]",
+      }]}
+    />,
+  );
+  await setup.waitForFrame((frame) => frame.includes("sheminanto · review (COMMENTED)"));
+
+  const textNodes: TextRenderable[] = [];
+  const visit = (node: { getChildren?: () => unknown[] }) => {
+    if (node instanceof TextRenderable) textNodes.push(node);
+    for (const child of node.getChildren?.() ?? []) visit(child as { getChildren?: () => unknown[] });
+  };
+  visit(setup.renderer.root);
+  const reviewHeader = textNodes.filter((node) =>
+    ["✦", "├──", "──┤"].includes(node.plainText) || node.plainText.includes("sheminanto"),
+  );
+
+  expect(reviewHeader).toHaveLength(4);
+  expect(reviewHeader.every((node) => node.selectable === false)).toBe(true);
+  expect(reviewHeader.every((node) => node.bg.a === 1)).toBe(true);
 });
 
 test("PRDetail shows loading line while loading", async () => {
