@@ -92,7 +92,7 @@ export class GitHubClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#token}`,
       Accept: accept,
-      "X-GitHub-Api-Version": "2022-11-28",
+      "X-GitHub-Api-Version": "2026-03-10",
       "User-Agent": "gitwatcher",
     };
     let attempt = 0;

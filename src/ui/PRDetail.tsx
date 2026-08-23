@@ -3,6 +3,7 @@ import type { MarkdownOptions } from "@opentui/core";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { RefObject } from "react";
 import type { TimelineEntry, TimelineEntryKind } from "../types";
+import { parsePRStack, type PRStack } from "../github/stack";
 import { styleLinkedChunks } from "./markdownLinks";
 import { C, truncate } from "./theme";
 
@@ -47,12 +48,14 @@ export function PRDetail(props: {
   number: number;
   title: string;
   htmlUrl: string;
+  stack?: PRStack | null;
   entries: TimelineEntry[];
   loading: boolean;
   error: string | null;
   width: number;
   scrollRef?: RefObject<ScrollBoxRenderable | null>;
 }) {
+  const stack = parsePRStack(props.stack);
   return (
     <scrollbox ref={props.scrollRef} style={{ flexDirection: "column", flexGrow: 1 }}>
       <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
@@ -67,6 +70,17 @@ export function PRDetail(props: {
           <span link={{ url: props.htmlUrl }}>{props.repo}</span>
         </text>
       </box>
+      {stack !== null && (
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
+          <text
+            fg={C.accent}
+            content={truncate(
+              `⛓ stack #${stack.number} · layer ${stack.position}/${stack.size} · base ${stack.base.ref}`,
+              Math.max(0, props.width - 2),
+            )}
+          />
+        </box>
+      )}
       {props.error !== null && (
         <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
           <text fg={C.red} content={props.error} />

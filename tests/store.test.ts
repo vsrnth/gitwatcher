@@ -172,6 +172,21 @@ describe("Store.cachedTimeline", () => {
     }
     s.close();
   });
+
+  test("persists validated stack metadata across reopen and clears it when absent", () => {
+    let s = Store.open(dbPath);
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
+    const stack = { number: 1, size: 2, position: 1, base: { ref: "main" } };
+    s.saveTimeline("a/b", 1, "2026-01-02T04:00:00Z", [], null, stack);
+    expect(s.cachedStack("a/b", 1)).toEqual(stack);
+    s.close();
+
+    s = Store.open(dbPath);
+    expect(s.cachedStack("a/b", 1)).toEqual(stack);
+    s.saveTimeline("a/b", 1, "2026-01-02T04:00:00Z", [], null, null);
+    expect(s.cachedStack("a/b", 1)).toBeNull();
+    s.close();
+  });
 });
 
 describe("Store meta", () => {

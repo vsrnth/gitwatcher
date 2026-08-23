@@ -7,6 +7,7 @@ import {
   type PullReviewCommentDto,
   type PullReviewDto,
 } from "../src/github/pr";
+import { parsePRStack } from "../src/github/stack";
 
 type Call = { url: string; init: RequestInit | undefined };
 
@@ -144,6 +145,20 @@ describe("mergeTimeline", () => {
   });
 });
 
+describe("parsePRStack", () => {
+  test("accepts only complete native stack metadata", () => {
+    expect(parsePRStack({ number: 42, size: 3, position: 2, base: { ref: "main" } })).toEqual({
+      number: 42,
+      size: 3,
+      position: 2,
+      base: { ref: "main" },
+    });
+    expect(parsePRStack({ number: 42, size: 3, position: 4, base: { ref: "main" } })).toBeNull();
+    expect(parsePRStack({ number: 42, size: 3, position: 2, base: { ref: "" } })).toBeNull();
+    expect(parsePRStack(null)).toBeNull();
+  });
+});
+
 describe("fetchConversation", () => {
   test("issues four parallel requests and assembles Conversation", async () => {
     mockFetch((url) => {
@@ -160,6 +175,7 @@ describe("fetchConversation", () => {
           created_at: "2026-03-01T00:00:00Z",
           updated_at: "2026-03-03T00:00:00Z",
           html_url: "https://github.com/o/r/pull/42",
+          stack: { number: 42, size: 3, position: 2, base: { ref: "main" } },
         });
       }
       return jsonResponse(200, [comment(9, "2026-03-01T06:00:00Z")]);
@@ -176,6 +192,7 @@ describe("fetchConversation", () => {
       "https://api.github.com/repos/o/r/pulls/42/reviews",
     ]);
     expect(conversation.updatedAt).toBe("2026-03-03T00:00:00Z");
+    expect(conversation.stack).toEqual({ number: 42, size: 3, position: 2, base: { ref: "main" } });
     expect(conversation.entries.map((e) => e.id)).toEqual(["body", "review-comment:12", "comment:9", "review:5"]);
     expect(conversation.entries.find((e) => e.id === "review-comment:12")?.text).toBe("inline note");
     expect(conversation.entries[0]).toEqual({
@@ -200,5 +217,6 @@ describe("fetchConversation", () => {
 
     expect(conversation.updatedAt).toBe("2026-04-01T00:00:00Z");
     expect(conversation.body).toBe("x");
+    expect(conversation.stack).toBeNull();
   });
 });

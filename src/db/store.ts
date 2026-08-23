@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
 import type { Feed, FeedDelta, PRRow, PRSummary, TimelineEntry } from "../types";
+import { parsePRStack, type PRStack } from "../github/stack";
 
 const TIMELINE_FORMAT_VERSION = "2";
 
@@ -212,18 +213,39 @@ export class Store {
     return { entries, fresh: true };
   }
 
+  cachedStack(repo: string, number: number): PRStack | null {
+    const raw = this.getMeta(this.stackMetaKey(repo, number));
+    if (!raw) return null;
+    try {
+      return parsePRStack(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
   saveTimeline(
     repo: string,
     number: number,
     updatedAt: string,
     entries: TimelineEntry[],
     body?: string | null,
+    stack?: PRStack | null,
   ): void {
     const tx = this.db.transaction(
-      (repo: string, number: number, updatedAt: string, entries: TimelineEntry[], body?: string | null) => {
+      (
+        repo: string,
+        number: number,
+        updatedAt: string,
+        entries: TimelineEntry[],
+        body?: string | null,
+        stack?: PRStack | null,
+      ) => {
         this.deleteTimelineEntries.run(repo, number);
         this.setDetailUpdatedAt.run(updatedAt, repo, number);
         if (body !== undefined && body !== null) this.setBody.run(body, repo, number);
+        if (stack !== undefined) {
+          this.setMetaStmt.run(this.stackMetaKey(repo, number), stack === null ? "" : JSON.stringify(stack));
+        }
         for (const e of entries)
           this.insertTimelineEntry.run({
             $id: e.id,
@@ -236,7 +258,11 @@ export class Store {
           });
       },
     );
-    tx(repo, number, updatedAt, entries, body);
+    tx(repo, number, updatedAt, entries, body, stack);
+  }
+
+  private stackMetaKey(repo: string, number: number): string {
+    return `pr_stack:${repo}#${number}`;
   }
 
   getMeta(key: string): string | null {

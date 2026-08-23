@@ -4,6 +4,7 @@ import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core";
 import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation } from "./github/pr";
+import type { PRStack } from "./github/stack";
 import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
 import { notificationsEnabled, toggleNotifications } from "./notify";
@@ -42,6 +43,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   useOnResize(() => forceResizeRender((version) => version + 1));
 
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
+  const [detailStack, setDetailStack] = useState<PRStack | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
@@ -90,13 +92,15 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     setDetailLoading(true);
     try {
       const cached = props.store.cachedTimeline(target.repo, target.number);
+      setDetailStack(cached.fresh ? props.store.cachedStack(target.repo, target.number) : null);
       let loaded = cached.entries;
       if (!cached.fresh && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
         // Another selection superseded this one: drop the late result.
         if (loadedTargetRef.current !== key) return;
-        props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body);
+        props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body, conv.stack);
         loaded = conv.entries;
+        setDetailStack(conv.stack);
       }
       setEntries(loaded);
       props.store.markSeen(target.repo, target.number);
@@ -319,6 +323,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
               number={selectedRow.number}
               title={selectedRow.title}
               htmlUrl={selectedRow.htmlUrl}
+              stack={detailStack}
               entries={entries}
               loading={detailLoading}
               error={detailError}

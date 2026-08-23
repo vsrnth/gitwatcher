@@ -88,7 +88,7 @@ describe("GitHubClient.api", () => {
     const h = new Headers(calls[0].init?.headers);
     expect(h.get("Authorization")).toBe("Bearer tok123");
     expect(h.get("Accept")).toBe("application/vnd.github+json");
-    expect(h.get("X-GitHub-Api-Version")).toBe("2022-11-28");
+    expect(h.get("X-GitHub-Api-Version")).toBe("2026-03-10");
     expect(h.get("User-Agent")).toBe("gitwatcher");
   });
 

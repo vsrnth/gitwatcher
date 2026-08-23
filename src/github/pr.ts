@@ -1,5 +1,6 @@
 import type { GitHubClient } from "./client";
 import type { TimelineEntry, TimelineEntryKind } from "../types";
+import { parsePRStack, type PRStack } from "./stack";
 
 export type IssueCommentDto = { id: number; user: { login: string }; body: string; created_at: string };
 
@@ -23,9 +24,10 @@ type PullDto = {
   body: string | null;
   created_at: string;
   updated_at?: string;
+  stack?: unknown | null;
 };
 
-export type Conversation = { entries: TimelineEntry[]; updatedAt: string; body: string | null };
+export type Conversation = { entries: TimelineEntry[]; updatedAt: string; body: string | null; stack: PRStack | null };
 
 // Timeline PK is (repo, number, id), so plain "body" is unique per conversation.
 const KIND_RANK: Record<TimelineEntryKind, number> = { body: 0, comment: 1, review: 1 };
@@ -90,5 +92,6 @@ export async function fetchConversation(client: GitHubClient, repo: string, numb
     ),
     updatedAt: pull.updated_at ?? pull.created_at,
     body: pull.body,
+    stack: parsePRStack(pull.stack),
   };
 }

@@ -29,7 +29,7 @@ export function seedRows(store: Store, feed: Feed, rows: PRSummary[]) {
 
 // A GitHubClient serving search results for `rows` and generic conversations,
 // so the app's polling sweep keeps the seeded feed membership intact.
-export function fakeGitHubClient(rows: PRSummary[]): GitHubClient {
+export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClient {
   return {
     api: async (path: string) => {
       if (path.startsWith("/search/issues")) {
@@ -68,6 +68,7 @@ export function fakeGitHubClient(rows: PRSummary[]): GitHubClient {
         body: `root body of #${num}`,
         created_at: row?.createdAt ?? "2026-01-01T00:00:00Z",
         updated_at: row?.updatedAt ?? "2026-01-02T00:00:00Z",
+        stack,
       };
     },
     rateLimit: { remaining: 5000, resetEpochSec: Math.floor(Date.now() / 1000) + 3600 },

@@ -119,6 +119,16 @@ test("split view shows seeded list row alongside auto-loaded detail", async () =
   expect(frame).toContain("── finn · comment");
 });
 
+test("split view shows authoritative native PR stack metadata", async () => {
+  const rows = [pr({ number: 7, title: "Stacked change", author: "dana" })];
+  const { setup } = await renderApp(fakeGitHubClient(rows, { number: 7, size: 3, position: 2, base: { ref: "main" } }), {
+    rows,
+  });
+
+  const frame = await waitForKeyword(setup, "⛓ stack #7");
+  expect(frame).toContain("⛓ stack #7 · layer 2/3 · base main");
+});
+
 test("split view remains bounded and responsive across terminal resizes", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
   const { setup } = await renderApp(fakeGitHubClient(rows));

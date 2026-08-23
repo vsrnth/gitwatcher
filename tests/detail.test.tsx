@@ -143,6 +143,37 @@ test("PRDetail shows loading line while loading", async () => {
   expect(frame).toContain("Fix the widget thing");
 });
 
+test("PRDetail shows native stack membership and ignores malformed metadata", async () => {
+  const setup = await renderDetailNode(
+    <PRDetail
+      {...detailProps()}
+      stack={{ number: 42, size: 3, position: 2, base: { ref: "main" } }}
+      entries={[]}
+    />,
+  );
+  const frame = await setup.waitForFrame((f) => f.includes("⛓ stack #42"));
+  expect(frame).toContain("⛓ stack #42 · layer 2/3 · base main");
+
+  const malformed = await renderDetailNode(
+    <PRDetail {...detailProps()} stack={{ number: 42, size: 3, position: 4, base: { ref: "main" } }} entries={[]} />,
+  );
+  const malformedFrame = await malformed.waitForFrame((f) => f.includes("#42"));
+  expect(malformedFrame).not.toContain("stack #42");
+
+  const longBase = await renderDetailNode(
+    <PRDetail
+      {...detailProps()}
+      width={30}
+      stack={{ number: 42, size: 3, position: 2, base: { ref: "a-very-long-stacked-feature-branch" } }}
+      entries={[]}
+    />,
+  );
+  const longBaseFrame = await longBase.waitForFrame((f) => f.includes("stack #42"));
+  const stackLine = longBaseFrame.split("\n").find((line) => line.includes("stack #42"))!;
+  expect([...stackLine.trimEnd()].length).toBeLessThanOrEqual(30);
+  expect(stackLine).toContain("…");
+});
+
 test("PRDetail shows error strip on failure", async () => {
   const setup = await renderDetailNode(
     <PRDetail {...detailProps()} error="api exploded" />,
