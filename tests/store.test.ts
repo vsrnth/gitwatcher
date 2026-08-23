@@ -187,6 +187,15 @@ describe("Store.cachedTimeline", () => {
     expect(s.cachedStack("a/b", 1)).toBeNull();
     s.close();
   });
+
+  test("distinguishes missing stack metadata from a known non-stack PR", () => {
+    const s = Store.open(dbPath);
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
+    expect(s.cachedStackInfo("a/b", 1)).toEqual({ known: false, value: null });
+    s.saveStack("a/b", 1, null);
+    expect(s.cachedStackInfo("a/b", 1)).toEqual({ known: true, value: null });
+    s.close();
+  });
 });
 
 describe("Store meta", () => {

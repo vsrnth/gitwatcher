@@ -55,7 +55,10 @@ export function PRList(props: {
         const seen = group.rows.filter((r) => !r.unread).length;
         const numberWidth = Math.max(4, ...group.rows.map((r) => `#${r.number}`.length + 1));
         const metaWidth = Math.max(12, ...group.rows.map((r) => rightPart(r, now).length));
-        const fixedWidth = 1 + 1 + numberWidth + 1 + metaWidth + 1;
+        const stackWidth = 7;
+        const hasStack = group.rows.some((r) => r.stack !== null && r.stack !== undefined);
+        const stackColumns = hasStack ? stackWidth + 1 : 0;
+        const fixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
         const titleWidth = Math.max(8, props.width - fixedWidth - 2);
         const groupLabel = truncate(` ▸ ${group.repo}`, Math.max(0, props.width - 8));
         const color = repoColor(group.repo);
@@ -72,6 +75,7 @@ export function PRList(props: {
               const hovered = index === hoveredIndex;
               const marker = row.unread ? "●" : "·";
               const number = fitCell(`#${row.number}`, numberWidth, "right");
+              const stackBadge = row.stack ? `⛓${row.stack.position}/${row.stack.size}` : "";
               const title = fitCell(row.title, titleWidth);
               const meta = fitCell(rightPart(row, now), metaWidth, "right");
               return (
@@ -94,6 +98,8 @@ export function PRList(props: {
                   <text content=" " />
                   <text fg={selected ? C.accent : C.count} attributes={selected ? TextAttributes.BOLD : undefined} content={number} />
                   <text content=" " />
+                  {hasStack && <text fg={row.stack ? C.accent : C.dim} content={fitCell(stackBadge, stackWidth)} />}
+                  {hasStack && <text content=" " />}
                   <text fg={selected ? C.selFg : row.unread ? C.fg : C.dim} attributes={selected ? TextAttributes.BOLD : undefined} content={title} />
                   <text fg={C.dim} content={` ${meta}`} />
                 </box>

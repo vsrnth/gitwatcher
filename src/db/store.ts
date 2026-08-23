@@ -165,6 +165,9 @@ export class Store {
           $createdAt: item.createdAt,
           $updatedAt: item.updatedAt,
         });
+        if (item.stack !== undefined) {
+          this.setMetaStmt.run(this.stackMetaKey(item.repo, item.number), item.stack === null ? "" : JSON.stringify(item.stack));
+        }
       }
 
       this.clearFeedMemberships.run(feed);
@@ -187,6 +190,7 @@ export class Store {
       updatedAt: r.updated_at,
       unread: r.seen_at === null || r.updated_at > r.seen_at,
       feeds: this.prFeeds.all(r.repo, r.number).map((f) => f.feed as Feed),
+      stack: this.cachedStack(r.repo, r.number),
     }));
   }
 
@@ -214,13 +218,22 @@ export class Store {
   }
 
   cachedStack(repo: string, number: number): PRStack | null {
+    return this.cachedStackInfo(repo, number).value;
+  }
+
+  cachedStackInfo(repo: string, number: number): { known: boolean; value: PRStack | null } {
     const raw = this.getMeta(this.stackMetaKey(repo, number));
-    if (!raw) return null;
+    if (raw === null) return { known: false, value: null };
+    if (!raw) return { known: true, value: null };
     try {
-      return parsePRStack(JSON.parse(raw));
+      return { known: true, value: parsePRStack(JSON.parse(raw)) };
     } catch {
-      return null;
+      return { known: true, value: null };
     }
+  }
+
+  saveStack(repo: string, number: number, stack: PRStack | null): void {
+    this.setMetaStmt.run(this.stackMetaKey(repo, number), stack === null ? "" : JSON.stringify(stack));
   }
 
   saveTimeline(

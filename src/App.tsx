@@ -3,7 +3,7 @@ import { useKeyboard, useOnResize, useRenderer } from "@opentui/react";
 import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core";
 import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
-import { fetchConversation } from "./github/pr";
+import { fetchConversation, fetchPullStack } from "./github/pr";
 import type { PRStack } from "./github/stack";
 import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
@@ -92,7 +92,8 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     setDetailLoading(true);
     try {
       const cached = props.store.cachedTimeline(target.repo, target.number);
-      setDetailStack(cached.fresh ? props.store.cachedStack(target.repo, target.number) : null);
+      const cachedStack = cached.fresh ? props.store.cachedStackInfo(target.repo, target.number) : { known: false, value: null };
+      setDetailStack(cachedStack.value);
       let loaded = cached.entries;
       if (!cached.fresh && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
@@ -101,6 +102,18 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
         props.store.saveTimeline(target.repo, target.number, conv.updatedAt, conv.entries, conv.body, conv.stack);
         loaded = conv.entries;
         setDetailStack(conv.stack);
+      } else if (cached.fresh && props.client !== null && !cachedStack.known) {
+        // Older fresh conversations predate stack metadata. Refresh only the
+        // pull resource once; fetching the full timeline would be wasteful.
+        try {
+          const stack = await fetchPullStack(props.client, target.repo, target.number);
+          if (loadedTargetRef.current !== key) return;
+          props.store.saveStack(target.repo, target.number, stack);
+          setDetailStack(stack);
+        } catch {
+          // Keep the cached conversation usable if the preview stack field is
+          // unavailable or the one-shot refresh fails.
+        }
       }
       setEntries(loaded);
       props.store.markSeen(target.repo, target.number);

@@ -95,3 +95,9 @@ export async function fetchConversation(client: GitHubClient, repo: string, numb
     stack: parsePRStack(pull.stack),
   };
 }
+
+/** Refresh only native stack membership for a conversation already cached locally. */
+export async function fetchPullStack(client: GitHubClient, repo: string, number: number): Promise<PRStack | null> {
+  const pull = await client.api<Pick<PullDto, "stack">>(`/repos/${repo}/pulls/${number}`);
+  return parsePRStack(pull.stack);
+}

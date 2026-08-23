@@ -123,6 +123,20 @@ test("PRList groups by repo with unread markers and selection highlight", async 
   expect(clickedIndex).toBe(1);
 });
 
+test("PRList makes native stack membership visible on the row", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "mine", [
+    pr({ number: 42, title: "Stacked change", stack: { number: 42, size: 3, position: 2, base: { ref: "main" } } }),
+    pr({ number: 43, title: "Standalone change" }),
+  ]);
+
+  const frame = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={80} feed="mine" />, 4);
+  expect(frame).toContain("⛓2/3");
+  const standaloneLine = frame.split("\n").find((line) => line.includes("#43")) ?? "";
+  expect(standaloneLine).not.toContain("⛓");
+});
+
 test("PRList shows a concise empty hint for each feed", async () => {
   const hints: Record<Feed, string> = {
     review_requested: "nothing needs review",

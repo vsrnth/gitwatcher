@@ -129,6 +129,29 @@ test("split view shows authoritative native PR stack metadata", async () => {
   expect(frame).toContain("⛓ stack #7 · layer 2/3 · base main");
 });
 
+test("refreshes stack metadata for a fresh conversation from before stack support", async () => {
+  const rows = [pr({ number: 7, title: "Stacked change", author: "dana" })];
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "review_requested", rows);
+  store.saveTimeline("o/r", 7, rows[0]!.updatedAt, [
+    { id: "body", kind: "body", author: "dana", submittedAt: rows[0]!.createdAt, text: "cached body" },
+  ]);
+
+  const setup = await testRender(<App client={fakeGitHubClient(rows, { number: 7, size: 3, position: 2, base: { ref: "main" } })} store={store} />, {
+    width: 100,
+    height: 30,
+  });
+  cleanups.push(() => setup.renderer.destroy());
+
+  const frame = await waitForKeyword(setup, "⛓2/3");
+  expect(frame).toContain("⛓2/3");
+  expect(store.cachedStackInfo("o/r", 7)).toEqual({
+    known: true,
+    value: { number: 7, size: 3, position: 2, base: { ref: "main" } },
+  });
+});
+
 test("split view remains bounded and responsive across terminal resizes", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
   const { setup } = await renderApp(fakeGitHubClient(rows));
