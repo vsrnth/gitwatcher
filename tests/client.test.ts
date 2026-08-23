@@ -20,6 +20,10 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
+function textResponse(status: number, body: string, headers: Record<string, string> = {}): Response {
+  return new Response(body, { status, headers: { "content-type": "text/plain", ...headers } });
+}
+
 function mockFetch(handler: (url: string, init: RequestInit | undefined) => Response | Promise<Response>) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -96,6 +100,28 @@ describe("GitHubClient.api", () => {
     expect(client.rateLimit).toBeNull();
     await client.api("/x");
     expect(client.rateLimit).toEqual({ remaining: 4998, resetEpochSec: 1755900000 });
+  });
+
+  test("text returns raw diff and requests the GitHub diff media type", async () => {
+    mockFetch(() => textResponse(200, "diff --git a/a b/a\n"));
+    const client = new GitHubClient("t");
+
+    await expect(client.text("/repos/o/r/pulls/1")).resolves.toBe("diff --git a/a b/a\n");
+    const h = new Headers(calls[0].init?.headers);
+    expect(h.get("Accept")).toBe("application/vnd.github.diff");
+  });
+
+  test("text follows the same transient failure retry policy", async () => {
+    const sleeps: number[] = [];
+    setSleepFnForTests(async (ms) => {
+      sleeps.push(ms);
+    });
+    mockFetch(() => (calls.length < 2 ? textResponse(503, "busy") : textResponse(200, "patch")));
+    const client = new GitHubClient("t");
+
+    await expect(client.text("/repos/o/r/pulls/1")).resolves.toBe("patch");
+    expect(calls.length).toBe(2);
+    expect(sleeps).toEqual([1000]);
   });
 
   test("404 throws ApiError immediately with exactly 1 fetch call", async () => {

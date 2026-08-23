@@ -4,6 +4,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation } from "./github/pr";
+import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
 import { notificationsEnabled, toggleNotifications } from "./notify";
 import { POLL_INTERVAL_MS } from "./config";
@@ -32,6 +33,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
 
   const rows: PRRow[] = props.store.feedPRs(state.activeFeed);
   const selectedIndex = state.selected[state.activeFeed] ?? 0;
@@ -43,6 +45,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const diffOpeningRef = useRef(false);
   // Synchronous mirror of the loaded target: updated when a load starts so late
   // async results can be dropped without waiting for a re-render.
   const loadedTargetRef = useRef<string | null>(null);
@@ -118,6 +121,27 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     }
   }
 
+  async function openDiff(): Promise<void> {
+    if (props.client === null || rowRef.current === null || diffOpeningRef.current) return;
+    const binary = findHunk();
+    if (binary === null) {
+      setDiffError("hunk is not installed");
+      return;
+    }
+
+    const target = rowRef.current;
+    diffOpeningRef.current = true;
+    setDiffError(null);
+    try {
+      const patch = await props.client.text(`/repos/${target.repo}/pulls/${target.number}`);
+      await launchHunkPatch(patch, renderer, binary);
+    } catch (error) {
+      setDiffError(error instanceof Error ? error.message : String(error));
+    } finally {
+      diffOpeningRef.current = false;
+    }
+  }
+
   function openInBrowser(): void {
     const url =
       rowRef.current?.htmlUrl ??
@@ -155,6 +179,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
         return;
       case "d":
         if (key.ctrl) detailScrollRef.current?.scrollBy(10);
+        else void openDiff();
         return;
       case "u":
         if (key.ctrl) detailScrollRef.current?.scrollBy(-10);
@@ -224,7 +249,7 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
         rateRemaining={rateRemaining}
         notifsOn={state.notifsOn}
         sweeping={state.sweeping}
-        error={state.error}
+        error={diffError ?? state.error}
       />
     </box>
   );

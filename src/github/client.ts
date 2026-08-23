@@ -80,9 +80,18 @@ export class GitHubClient {
   }
 
   async api<T>(path: string): Promise<T> {
+    return this.#request(path, "application/vnd.github+json", (res) => res.json() as Promise<T>);
+  }
+
+  /** Fetch a GitHub endpoint as authenticated plain text (used for raw diffs). */
+  async text(path: string): Promise<string> {
+    return this.#request(path, "application/vnd.github.diff", (res) => res.text());
+  }
+
+  async #request<T>(path: string, accept: string, parse: (res: Response) => Promise<T>): Promise<T> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#token}`,
-      Accept: "application/vnd.github+json",
+      Accept: accept,
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "gitwatcher",
     };
@@ -128,7 +137,7 @@ export class GitHubClient {
         throw new ApiError(res.status, path);
       }
 
-      return (await res.json()) as T;
+      return parse(res);
     }
   }
 
