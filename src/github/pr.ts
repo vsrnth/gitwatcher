@@ -3,6 +3,13 @@ import type { TimelineEntry, TimelineEntryKind } from "../types";
 
 export type IssueCommentDto = { id: number; user: { login: string }; body: string; created_at: string };
 
+export type PullReviewCommentDto = {
+  id: number;
+  user?: { login?: string | null } | null;
+  body?: string | null;
+  created_at?: string | null;
+};
+
 export type PullReviewDto = {
   id: number;
   user: { login: string };
@@ -38,6 +45,7 @@ export function mergeTimeline(
   pr: { author: string; body: string | null; createdAt: string },
   comments: IssueCommentDto[],
   reviews: PullReviewDto[],
+  reviewComments: PullReviewCommentDto[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [
     { id: "body", kind: "body", author: pr.author, submittedAt: pr.createdAt, text: pr.body ?? "" },
@@ -55,21 +63,30 @@ export function mergeTimeline(
       submittedAt: r.submitted_at ?? "",
       text: r.body ? `[${r.state}] ${r.body}` : `[${r.state}]`,
     })),
+    ...reviewComments.map((c, index) => ({
+      id: `review-comment:${c.id ?? index}`,
+      kind: "comment" as const,
+      author: c.user?.login ?? "unknown",
+      submittedAt: c.created_at ?? "",
+      text: c.body ?? "",
+    })),
   ];
   return entries.sort(compareEntries);
 }
 
 export async function fetchConversation(client: GitHubClient, repo: string, number: number): Promise<Conversation> {
-  const [pull, comments, reviews] = await Promise.all([
+  const [pull, comments, reviews, reviewComments] = await Promise.all([
     client.api<PullDto>(`/repos/${repo}/pulls/${number}`),
     client.api<IssueCommentDto[]>(`/repos/${repo}/issues/${number}/comments`),
     client.api<PullReviewDto[]>(`/repos/${repo}/pulls/${number}/reviews`),
+    client.api<PullReviewCommentDto[]>(`/repos/${repo}/pulls/${number}/comments`),
   ]);
   return {
     entries: mergeTimeline(
       { author: pull.user?.login ?? "unknown", body: pull.body, createdAt: pull.created_at },
       comments,
       reviews,
+      reviewComments,
     ),
     updatedAt: pull.updated_at ?? pull.created_at,
     body: pull.body,

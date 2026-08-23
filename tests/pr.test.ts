@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHubClient } from "../src/github/client";
-import { fetchConversation, mergeTimeline, type IssueCommentDto, type PullReviewDto } from "../src/github/pr";
+import {
+  fetchConversation,
+  mergeTimeline,
+  type IssueCommentDto,
+  type PullReviewCommentDto,
+  type PullReviewDto,
+} from "../src/github/pr";
 
 type Call = { url: string; init: RequestInit | undefined };
 
@@ -28,6 +34,14 @@ function comment(id: number, submittedAt: string, body = `comment ${id}`): Issue
 
 function review(id: number, state = "APPROVED", opts: { body?: string | null; at?: string | null } = {}): PullReviewDto {
   return { id, user: { login: `reviewer-${id}` }, body: opts.body ?? null, submitted_at: opts.at ?? null, state };
+}
+
+function reviewComment(
+  id: number,
+  submittedAt: string | null,
+  body: string | null = `inline comment ${id}`,
+): PullReviewCommentDto {
+  return { id, user: { login: `review-commenter-${id}` }, body, created_at: submittedAt };
 }
 
 beforeEach(() => {
@@ -102,11 +116,40 @@ describe("mergeTimeline", () => {
 
     expect(entries.map((e) => e.id)).toEqual(["body", "comment:30", "comment:4"]);
   });
+
+  test("includes inline review comments chronologically with defensive defaults", () => {
+    const entries = mergeTimeline(
+      { author: "a", body: "b", createdAt: "2026-03-01T00:00:00Z" },
+      [],
+      [review(20, "COMMENTED", { at: "2026-03-01T03:00:00Z" })],
+      [
+        reviewComment(10, "2026-03-01T02:00:00Z", "please rename this"),
+        { id: 11, user: null, body: null, created_at: null },
+      ],
+    );
+
+    expect(entries.map((e) => e.id)).toEqual(["body", "review-comment:10", "review:20", "review-comment:11"]);
+    expect(entries.find((e) => e.id === "review-comment:10")).toMatchObject({
+      kind: "comment",
+      author: "review-commenter-10",
+      submittedAt: "2026-03-01T02:00:00Z",
+      text: "please rename this",
+    });
+    expect(entries.find((e) => e.id === "review-comment:11")).toMatchObject({
+      kind: "comment",
+      author: "unknown",
+      submittedAt: "",
+      text: "",
+    });
+  });
 });
 
 describe("fetchConversation", () => {
-  test("issues three parallel requests and assembles Conversation", async () => {
+  test("issues four parallel requests and assembles Conversation", async () => {
     mockFetch((url) => {
+      if (url.endsWith("/comments") && url.includes("/pulls/42")) {
+        return jsonResponse(200, [reviewComment(12, "2026-03-01T05:00:00Z", "inline note")]);
+      }
       if (url.includes("/pulls/42")) {
         if (url.endsWith("/reviews")) return jsonResponse(200, [review(5, "APPROVED", { at: "2026-03-02T00:00:00Z", body: "lgtm" })]);
         return jsonResponse(200, {
@@ -129,10 +172,12 @@ describe("fetchConversation", () => {
     expect(urls).toEqual([
       "https://api.github.com/repos/o/r/issues/42/comments",
       "https://api.github.com/repos/o/r/pulls/42",
+      "https://api.github.com/repos/o/r/pulls/42/comments",
       "https://api.github.com/repos/o/r/pulls/42/reviews",
     ]);
     expect(conversation.updatedAt).toBe("2026-03-03T00:00:00Z");
-    expect(conversation.entries.map((e) => e.id)).toEqual(["body", "comment:9", "review:5"]);
+    expect(conversation.entries.map((e) => e.id)).toEqual(["body", "review-comment:12", "comment:9", "review:5"]);
+    expect(conversation.entries.find((e) => e.id === "review-comment:12")?.text).toBe("inline note");
     expect(conversation.entries[0]).toEqual({
       id: "body",
       kind: "body",
@@ -144,7 +189,7 @@ describe("fetchConversation", () => {
 
   test("missing pull updated_at falls back to created_at", async () => {
     mockFetch((url) => {
-      if (url.includes("/pulls/7") && !url.endsWith("/reviews")) {
+      if (url.endsWith("/pulls/7")) {
         return jsonResponse(200, { user: { login: "a" }, body: "x", created_at: "2026-04-01T00:00:00Z" });
       }
       return jsonResponse(200, []);

@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
 import type { Feed, FeedDelta, PRRow, PRSummary, TimelineEntry } from "../types";
 
+const TIMELINE_FORMAT_VERSION = "2";
+
 type PrRecord = {
   repo: string;
   number: number;
@@ -86,6 +88,17 @@ export class Store {
   private readonly getMetaStmt: Statement<{ value: string }, [string]>;
   private readonly setMetaStmt: Statement;
 
+  private ensureTimelineFormat(): void {
+    if (this.getMeta("timeline_format_version") === TIMELINE_FORMAT_VERSION) return;
+
+    const invalidate = this.db.transaction(() => {
+      this.db.run("DELETE FROM timeline_entries");
+      this.db.run("UPDATE prs SET detail_updated_at = NULL");
+      this.setMetaStmt.run("timeline_format_version", TIMELINE_FORMAT_VERSION);
+    });
+    invalidate();
+  }
+
   static open(path: string): Store {
     mkdirSync(dirname(path), { recursive: true });
     const attempt = (): Store => {
@@ -96,7 +109,9 @@ export class Store {
         db.close();
         throw e;
       }
-      return new Store(db);
+      const store = new Store(db);
+      store.ensureTimelineFormat();
+      return store;
     };
     try {
       return attempt();

@@ -186,6 +186,23 @@ describe("Store meta", () => {
   });
 });
 
+test("timeline format upgrade invalidates cached conversations once", () => {
+  let s = Store.open(dbPath);
+  s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
+  s.saveTimeline("a/b", 1, "2026-01-01T00:00:00Z", [entry("old", "comment", "2026-01-01T00:00:00Z")]);
+  s.setMeta("timeline_format_version", "1");
+  s.close();
+
+  s = Store.open(dbPath);
+  expect(s.cachedTimeline("a/b", 1)).toEqual({ entries: [], fresh: false });
+  s.saveTimeline("a/b", 1, "2026-01-01T00:00:00Z", [entry("new", "comment", "2026-01-01T00:00:00Z")]);
+  s.close();
+
+  s = Store.open(dbPath);
+  expect(s.cachedTimeline("a/b", 1).entries.map((e) => e.id)).toEqual(["new"]);
+  s.close();
+});
+
 describe("Store reopen persistence", () => {
   test("data survives close/open", () => {
     let s = Store.open(dbPath);
