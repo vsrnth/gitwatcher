@@ -8,7 +8,13 @@ import { App } from "./App";
 import { SetupScreen } from "./ui/SetupScreen";
 
 const store = Store.open(dbPath());
-const config = loadConfig();
+let config: ReturnType<typeof loadConfig> | undefined;
+let configError: string | null = null;
+try {
+  config = loadConfig();
+} catch (error) {
+  configError = error instanceof Error ? error.message : String(error);
+}
 
 let client: GitHubClient | null = null;
 try {
@@ -18,4 +24,8 @@ try {
 }
 
 const renderer = await createCliRenderer({ exitOnCtrlC: true });
-createRoot(renderer).render(client ? <App client={client} store={store} config={config} /> : <SetupScreen />);
+createRoot(renderer).render(
+  client && configError === null
+    ? <App client={client} store={store} config={config} />
+    : <SetupScreen configError={configError} />,
+);
