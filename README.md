@@ -7,7 +7,8 @@ The app has five feeds: Review, Mentions, Mine, Involves, and Unresolved. The
 Unresolved queue contains open PRs involving you that have at least one
 unresolved inline review thread or a failing aggregate CI status. Pull-request
 labels appear in an aligned, GitHub-colored column beside each title. Each
-feed intentionally shows the newest 100 matching pull requests.
+row also shows the latest aggregate CI state. Each feed intentionally shows
+the newest 100 matching pull requests.
 
 ## Repository allowlist
 

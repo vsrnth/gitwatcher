@@ -1,6 +1,7 @@
 import type { GitWatcherConfig } from "../config";
 import type { GitHubClient } from "./client";
 import type { PRLabel, PRSummary } from "../types";
+import { normalizeCIStatus } from "./ciStatus";
 
 /** Why a pull request appears in the unresolved queue. */
 export type UnresolvedReason = "unresolved_thread" | "failing_ci";
@@ -180,8 +181,8 @@ export async function fetchUnresolved(
       const summary = toSummary(pr);
       if (!summary || !isAllowedRepo(summary.repo, config)) continue;
       const unresolvedThreadCount = await countReviewThreads(client, summary.repo, summary.number, pr.reviewThreads);
-      const state = pr.commits.nodes[0]?.commit.statusCheckRollup?.state;
-      const statusCheckState = state === "ERROR" || state === "FAILURE" ? state : null;
+      const ciStatus = normalizeCIStatus(pr.commits.nodes[0]?.commit.statusCheckRollup?.state);
+      const statusCheckState = ciStatus === "ERROR" || ciStatus === "FAILURE" ? ciStatus : null;
       const reasons: UnresolvedReason[] = [];
       if (unresolvedThreadCount > 0) reasons.push("unresolved_thread");
       if (statusCheckState !== null) reasons.push("failing_ci");
@@ -191,6 +192,7 @@ export async function fetchUnresolved(
         reasons,
         unresolvedThreadCount,
         statusCheckState,
+        ciStatus,
         attention: { unresolvedThreads: unresolvedThreadCount, failingCI: statusCheckState !== null },
       });
     }

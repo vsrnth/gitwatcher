@@ -101,6 +101,44 @@ describe("sweep", () => {
     store.close();
   });
 
+  test("enriches deduplicated queue rows with latest CI status", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    const shared = pr("a/b", 1, "2026-01-02T00:00:00Z");
+    const refs: string[] = [];
+
+    await sweep(client, store, {
+      suppressNotify: true,
+      fetchFeedImpl: fakeFetch({ mine: [shared], involves: [shared] }),
+      fetchCIStatusesImpl: async (_client, pulls) => {
+        refs.push(...pulls.map((pull) => `${pull.repo}#${pull.number}`));
+        return new Map([["a/b#1", "SUCCESS" as const]]);
+      },
+    });
+
+    expect(refs).toEqual(["a/b#1"]);
+    expect(store.feedPRs("mine")[0]!.ciStatus).toBe("SUCCESS");
+    expect(store.feedPRs("involves")[0]!.ciStatus).toBe("SUCCESS");
+    store.close();
+  });
+
+  test("keeps the last CI status when enrichment fails", async () => {
+    const store = Store.open(dbPath);
+    const client = new GitHubClient("t");
+    store.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
+    store.replaceFeed("mine", [{ ...pr("a/b", 1, "2026-01-01T00:00:00Z"), ciStatus: "SUCCESS" }]);
+
+    const result = await sweep(client, store, {
+      suppressNotify: true,
+      fetchFeedImpl: fakeFetch({ mine: [pr("a/b", 1, "2026-01-02T00:00:00Z")] }),
+      fetchCIStatusesImpl: async () => { throw new Error("checks unavailable"); },
+    });
+
+    expect(result.errors).toEqual({});
+    expect(store.feedPRs("mine")[0]!.ciStatus).toBe("SUCCESS");
+    store.close();
+  });
+
   test("first sweep with suppressNotify never notifies even with deltas", async () => {
     const store = Store.open(dbPath);
     const client = new GitHubClient("t");

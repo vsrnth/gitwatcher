@@ -169,6 +169,27 @@ test("PRList explains why pull requests are in the unresolved queue", async () =
   expect(frame).toContain("CI failing+1 thread");
 });
 
+test("PRList shows aggregate CI state on pull request rows", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "mine", [
+    pr({ number: 61, title: "Passing checks", ciStatus: "SUCCESS" }),
+    pr({ number: 62, title: "Failing checks", ciStatus: "FAILURE" }),
+    pr({ number: 63, title: "Checks running", ciStatus: "PENDING" }),
+    pr({ number: 64, title: "No checks", ciStatus: null }),
+  ]);
+
+  const frame = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={79} feed="mine" />, 6);
+  expect(frame).toContain("CI ✓");
+  expect(frame).toContain("CI ✕");
+  expect(frame).toContain("CI …");
+  expect(frame).toContain("CI –");
+  const ciColumn = (number: number) => frame.split("\n").find((line) => line.includes(`#${number}`))?.indexOf("CI ") ?? -1;
+  expect(new Set([61, 62, 63, 64].map(ciColumn)).size).toBe(1);
+  // The test renderer pads captured lines to its 80-column viewport.
+  expect(frame.split("\n").every((line) => [...line].length <= 80)).toBe(true);
+});
+
 test("PRList keeps unresolved reasons inside a narrow pane", async () => {
   const store = tmpStore();
   cleanups.push(() => store.close());

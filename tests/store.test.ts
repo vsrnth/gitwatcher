@@ -122,6 +122,21 @@ describe("Store.replaceFeed preservation", () => {
     s.close();
   });
 
+  test("persists CI status and distinguishes no rollup from unknown", () => {
+    const s = Store.open(dbPath);
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z", { ciStatus: "SUCCESS" })]);
+    expect(s.feedPRs("mine")[0]!.ciStatus).toBe("SUCCESS");
+
+    // A refresh without enrichment retains the last known aggregate state.
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-02T00:00:00Z")]);
+    expect(s.feedPRs("mine")[0]!.ciStatus).toBe("SUCCESS");
+
+    // An explicit null means GitHub reported no status/check rollup.
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-03T00:00:00Z", { ciStatus: null })]);
+    expect(s.feedPRs("mine")[0]!.ciStatus).toBeNull();
+    s.close();
+  });
+
   test("persists unresolved attention reasons without clearing them from other feed updates", () => {
     const s = Store.open(dbPath);
     const attention = { unresolvedThreads: 2, failingCI: true };
@@ -314,11 +329,13 @@ describe("Store reopen persistence", () => {
     const legacy = new Database(dbPath);
     legacy.run("ALTER TABLE prs DROP COLUMN labels_json");
     legacy.run("ALTER TABLE prs DROP COLUMN attention_json");
+    legacy.run("ALTER TABLE prs DROP COLUMN ci_status");
     legacy.close();
 
     s = Store.open(dbPath);
     expect(s.feedPRs("mine")[0]!.labels).toEqual([]);
     expect(s.feedPRs("mine")[0]!.attention).toBeUndefined();
+    expect(s.feedPRs("mine")[0]!.ciStatus).toBeUndefined();
     s.close();
   });
 });

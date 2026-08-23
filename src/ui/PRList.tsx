@@ -1,6 +1,6 @@
 import { TextAttributes } from "@opentui/core";
 import { useState } from "react";
-import type { Feed, PRLabel, PRRow } from "../types";
+import type { CIStatus, Feed, PRLabel, PRRow } from "../types";
 import { relTime } from "./relative";
 import { useNow } from "./useNow";
 import { fitCell } from "./primitives";
@@ -19,6 +19,20 @@ function attentionText(row: PRRow): string {
     parts.push(`${attention.unresolvedThreads} thread${attention.unresolvedThreads === 1 ? "" : "s"}`);
   }
   return parts.join("+");
+}
+
+export function ciStatusText(status: CIStatus | undefined): string {
+  if (status === "SUCCESS") return "CI ✓";
+  if (status === "FAILURE" || status === "ERROR") return "CI ✕";
+  if (status === "PENDING" || status === "EXPECTED") return "CI …";
+  return status === null ? "CI –" : "CI ?";
+}
+
+function ciStatusColor(status: CIStatus | undefined): string {
+  if (status === "SUCCESS") return C.green;
+  if (status === "FAILURE" || status === "ERROR") return C.red;
+  if (status === "PENDING" || status === "EXPECTED") return C.accent;
+  return C.dimmer;
 }
 
 function repoColor(repo: string): string {
@@ -132,7 +146,9 @@ export function PRList(props: {
   const stackWidth = 7;
   const hasStack = props.rows.some((row) => row.stack !== null && row.stack !== undefined);
   const stackColumns = hasStack ? stackWidth + 1 : 0;
-  const baseFixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
+  const ciWidth = props.width >= 48 ? 4 : 0;
+  const ciColumns = ciWidth > 0 ? ciWidth + 1 : 0;
+  const baseFixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + ciColumns + metaWidth + 1;
   const attentionRoom = Math.max(0, props.width - baseFixedWidth - 8 - 2);
   const attentionWidth = props.feed === "unresolved" && attentionRoom >= 4
     ? Math.min(20, attentionRoom, Math.max(0, ...props.rows.map((row) => displayWidth(attentionText(row)))))
@@ -211,6 +227,7 @@ export function PRList(props: {
                       >{`${badgeIndex === 0 ? "" : " "}[${badge.name}]`}</span>
                     );
                   })}</text></box>}
+                  {ciWidth > 0 && <text selectable={false} fg={ciStatusColor(row.ciStatus)} content={` ${fitCell(ciStatusText(row.ciStatus), ciWidth)}`} />}
                   <text selectable={false} fg={C.dim} content={` ${meta}`} />
                 </box>
               );

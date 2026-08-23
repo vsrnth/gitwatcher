@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS prs (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   labels_json TEXT NOT NULL DEFAULT '[]',
   attention_json TEXT,
+  ci_status TEXT,
   seen_at TEXT, detail_updated_at TEXT,
   PRIMARY KEY (repo, number)
 );
@@ -42,6 +43,9 @@ function ensureCompatiblePrColumns(db: Database): void {
   }
   if (!columns.some((column) => column.name === "attention_json")) {
     db.run("ALTER TABLE prs ADD COLUMN attention_json TEXT");
+  }
+  if (!columns.some((column) => column.name === "ci_status")) {
+    db.run("ALTER TABLE prs ADD COLUMN ci_status TEXT");
   }
 }
 

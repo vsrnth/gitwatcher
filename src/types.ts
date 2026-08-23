@@ -4,10 +4,13 @@ export const FEEDS = ["review_requested", "mentions", "mine", "involves", "unres
 export type Feed = (typeof FEEDS)[number];
 export type PRLabel = { name: string; color: string };
 export type PRAttention = { unresolvedThreads: number; failingCI: boolean };
+export type CIStatus = "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS" | null;
 export type PRSummary = {
   repo: string; number: number; title: string; author: string;
   comments: number; htmlUrl: string; createdAt: string; updatedAt: string;
   labels: PRLabel[];
+  /** undefined means CI has not been fetched; null means GitHub has no rollup. */
+  ciStatus?: CIStatus;
   stack?: PRStack | null;
   attention?: PRAttention;
 };
