@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { CodeRenderable } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { PRDetail } from "../src/ui/PRDetail";
 import type { TimelineEntry } from "../src/types";
@@ -51,6 +52,63 @@ async function renderDetailNode(node: React.ReactNode) {
   cleanups.push(() => setup.renderer.destroy());
   return setup;
 }
+
+function findCodeRenderable(node: { getChildren?: () => unknown[] }): CodeRenderable | null {
+  for (const child of node.getChildren?.() ?? []) {
+    if (child instanceof CodeRenderable) return child;
+    const nested = findCodeRenderable(child as { getChildren?: () => unknown[] });
+    if (nested) return nested;
+  }
+  return null;
+}
+
+test("PRDetail configures wrapped markdown within a narrow pane", async () => {
+  const width = 30;
+  const body =
+    "This is a long conversation body that must wrap across several rows instead of overflowing past the reader pane.";
+  const setup = await testRender(
+    <PRDetail
+      {...detailProps()}
+      width={width}
+      entries={[{ ...ENTRIES[0]!, text: body }]}
+    />,
+    { width, height: 20 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+
+  await setup.flush();
+  const code = findCodeRenderable(setup.renderer.root);
+  expect(code).not.toBeNull();
+  expect(code!.content).toBe(body);
+  expect(code!.wrapMode).toBe("word");
+  expect(code!.width).toBeLessThanOrEqual(width - 3);
+});
+
+test("PRDetail configures link decoration and links the subject header", async () => {
+  const url = "https://github.com/o/r/pull/42";
+  const setup = await testRender(
+    <PRDetail
+      {...detailProps()}
+      htmlUrl={url}
+      entries={[{ ...ENTRIES[0]!, text: "See [docs](https://example.com/docs) or https://example.com/raw." }]}
+    />,
+    { width: 100, height: 20 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+
+  await setup.flush();
+  expect(findCodeRenderable(setup.renderer.root)?.onChunks).toBeFunction();
+
+  const scroll = setup.renderer.root.getChildren()[0]!;
+  const metadata = scroll.getChildren()[1]!;
+  const links = metadata
+    .getChildren()
+    .flatMap((child) => {
+      const textNode = (child as unknown as { textNode?: { getChildren?: () => Array<{ link?: { url: string } }> } }).textNode;
+      return textNode?.getChildren ? textNode.getChildren().flatMap((node) => (node.link ? [node.link.url] : [])) : [];
+    });
+  expect(links).toEqual([url, url]);
+});
 
 test("PRDetail renders header line and separators with authors and kinds", async () => {
   const setup = await renderDetailNode(<PRDetail {...detailProps()} />);

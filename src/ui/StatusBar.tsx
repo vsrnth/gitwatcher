@@ -1,4 +1,5 @@
 import { C } from "./theme";
+import { HintRow, type HintItem } from "./primitives";
 
 export function StatusBar(props: {
   rateRemaining: number | null;
@@ -6,12 +7,21 @@ export function StatusBar(props: {
   sweeping: boolean;
   error: string | null;
 }) {
-  let line = `j/k move · enter open · o web · r refresh · notify:${props.notifsOn ? "on" : "off"} · api ${props.rateRemaining ?? "?"}`;
-  if (props.sweeping) line += " · syncing…";
+  const items: HintItem[] = [
+    { key: "j/k", label: "move" },
+    { key: "enter", label: "open" },
+    { key: "o", label: "web" },
+    { key: "r", label: "refresh" },
+    { key: "d", label: "diff" },
+    { key: "n", label: `notify:${props.notifsOn ? "on" : "off"}` },
+    { key: `api ${props.rateRemaining ?? "?"}`, label: "" },
+    { key: "↻", label: "syncing…", when: props.sweeping, color: C.repoGold },
+  ];
 
   return (
-    <box style={{ height: 1, flexShrink: 0 }}>
-      <text fg={props.error ? C.red : C.dim} content={props.error ? `${props.error} · ${line}` : line} />
+    <box style={{ height: 1, flexShrink: 0, flexDirection: "row", paddingLeft: 1, paddingRight: 1, backgroundColor: C.bg }}>
+      {props.error ? <text fg={C.red} content={`${props.error} · `} /> : null}
+      <HintRow items={items} />
     </box>
   );
 }

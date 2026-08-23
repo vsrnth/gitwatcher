@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { useKeyboard, useRenderer } from "@opentui/react";
-import type { ScrollBoxRenderable } from "@opentui/core";
+import { useKeyboard, useOnResize, useRenderer } from "@opentui/react";
+import type { MouseEvent, ScrollBoxRenderable } from "@opentui/core";
 import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation } from "./github/pr";
@@ -24,16 +24,30 @@ type DetailTarget = {
   htmlUrl: string;
 };
 
+const LIST_MIN_WIDTH = 32;
+const DETAIL_MIN_WIDTH = 24;
+const DIVIDER_WIDTH = 1;
+const GHUI_SEPARATOR = "#6f685d";
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 export function App(props: { client: GitHubClient | null; store: Store }) {
   const [state, dispatch] = useReducer(reducer, undefined, () =>
     initialState(notificationsEnabled(props.store)),
   );
   const renderer = useRenderer();
+  const [, forceResizeRender] = useState(0);
+  useOnResize(() => forceResizeRender((version) => version + 1));
 
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
+  const [listWidthOverride, setListWidthOverride] = useState<number | null>(null);
+  const [dividerHovered, setDividerHovered] = useState(false);
+  const [dividerDragging, setDividerDragging] = useState(false);
 
   const rows: PRRow[] = props.store.feedPRs(state.activeFeed);
   const selectedIndex = state.selected[state.activeFeed] ?? 0;
@@ -45,14 +59,24 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const detailScrollOffsetsRef = useRef(new Map<string, number>());
+  const activeDetailKeyRef = useRef<string | null>(null);
+  const dividerDraggingRef = useRef(false);
   const diffOpeningRef = useRef(false);
   // Synchronous mirror of the loaded target: updated when a load starts so late
   // async results can be dropped without waiting for a re-render.
   const loadedTargetRef = useRef<string | null>(null);
 
   const totalWidth = renderer.width;
-  const listWidth = Math.max(32, Math.floor(totalWidth * 0.55));
-  const detailWidth = totalWidth - listWidth - 1;
+  const canFitMinimumPanes = totalWidth >= LIST_MIN_WIDTH + DIVIDER_WIDTH + DETAIL_MIN_WIDTH;
+  const minListWidth = canFitMinimumPanes ? LIST_MIN_WIDTH : Math.max(0, totalWidth - DIVIDER_WIDTH);
+  const maxListWidth = canFitMinimumPanes
+    ? totalWidth - DIVIDER_WIDTH - DETAIL_MIN_WIDTH
+    : Math.max(0, totalWidth - DIVIDER_WIDTH);
+  const fallbackListWidth = Math.floor(totalWidth * 0.55);
+  const listWidth = clamp(listWidthOverride ?? fallbackListWidth, minListWidth, maxListWidth);
+  const detailWidth = Math.max(0, totalWidth - listWidth - DIVIDER_WIDTH);
+  const dividerHeight = Math.max(1, renderer.height - 3);
 
   function selectFeed(feed: Feed): void {
     dispatch({ type: "set_feed", feed });
@@ -91,11 +115,26 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   rowRef.current = selectedRow;
 
   useEffect(() => {
+    const previousKey = activeDetailKeyRef.current;
+    if (previousKey !== null && previousKey !== rowKey) {
+      const previousOffset = detailScrollRef.current?.scrollTop;
+      if (previousOffset !== undefined) detailScrollOffsetsRef.current.set(previousKey, previousOffset);
+    }
+    activeDetailKeyRef.current = rowKey;
+
     if (!rowKey || !rowRef.current) return;
     detailScrollRef.current?.scrollTo?.(0);
     void loadDetail(rowRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowKey]);
+
+  // Loading a new conversation replaces the scrollbox content asynchronously.
+  // Restore after each content-changing render so the saved offset is applied
+  // against the selected PR's actual content, not the previous PR's height.
+  useEffect(() => {
+    if (!rowKey) return;
+    detailScrollRef.current?.scrollTo?.(detailScrollOffsetsRef.current.get(rowKey) ?? 0);
+  }, [rowKey, entries, detailLoading, detailError]);
 
   useEffect(() => {
     if (props.client === null) return;
@@ -121,6 +160,18 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     }
   }
 
+  function openInBrowser(): void {
+    const url =
+      rowRef.current?.htmlUrl ??
+      rowsRef.current[(stateRef.current.selected[stateRef.current.activeFeed] ?? 0)]?.htmlUrl;
+    if (!url) return;
+    try {
+      Bun.spawn(["xdg-open", url], { stdout: "ignore", stderr: "ignore" });
+    } catch {
+      // best-effort only
+    }
+  }
+
   async function openDiff(): Promise<void> {
     if (props.client === null || rowRef.current === null || diffOpeningRef.current) return;
     const binary = findHunk();
@@ -142,16 +193,23 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
     }
   }
 
-  function openInBrowser(): void {
-    const url =
-      rowRef.current?.htmlUrl ??
-      rowsRef.current[(stateRef.current.selected[stateRef.current.activeFeed] ?? 0)]?.htmlUrl;
-    if (!url) return;
-    try {
-      Bun.spawn(["xdg-open", url], { stdout: "ignore", stderr: "ignore" });
-    } catch {
-      // best-effort only
-    }
+  function beginDividerDrag(event: MouseEvent): void {
+    if (event.button !== 0) return;
+    dividerDraggingRef.current = true;
+    setDividerDragging(true);
+    event.preventDefault();
+  }
+
+  function updateDividerDrag(event: MouseEvent): void {
+    if (!dividerDraggingRef.current || event.button !== 0) return;
+    setListWidthOverride(event.x);
+    event.preventDefault();
+  }
+
+  function endDividerDrag(): void {
+    if (!dividerDraggingRef.current) return;
+    dividerDraggingRef.current = false;
+    setDividerDragging(false);
   }
 
   useKeyboard((key) => {
@@ -210,7 +268,12 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
   const rateRemaining = props.client?.rateLimit?.remaining ?? null;
 
   return (
-    <box style={{ flexDirection: "column", flexGrow: 1 }}>
+    <box
+      style={{ flexDirection: "column", flexGrow: 1, backgroundColor: C.bg }}
+      onMouseDrag={updateDividerDrag}
+      onMouseDragEnd={endDividerDrag}
+      onMouseUp={endDividerDrag}
+    >
       <Header width={totalWidth} lastPollAt={state.lastPollAt} />
       <box style={{ flexDirection: "row", flexGrow: 1 }}>
         <box style={{ flexDirection: "column", flexShrink: 0, width: listWidth }}>
@@ -221,10 +284,34 @@ export function App(props: { client: GitHubClient | null; store: Store }) {
             onSelect={selectFeed}
           />
           <scrollbox style={{ flexGrow: 1, flexDirection: "column" }}>
-            <PRList rows={rows} selectedIndex={selectedIndex} width={listWidth} />
+            <PRList
+              rows={rows}
+              selectedIndex={selectedIndex}
+              width={listWidth}
+              feed={state.activeFeed}
+              onSelectIndex={(index) => dispatch({ type: "move", delta: index - selectedIndex, len: rows.length })}
+            />
           </scrollbox>
         </box>
-        <box style={{ width: 1, backgroundColor: "#30363d", flexShrink: 0 }} />
+        <box
+          style={{
+            width: DIVIDER_WIDTH,
+            height: dividerHeight,
+            flexShrink: 0,
+            flexDirection: "column",
+          }}
+          onMouseDown={beginDividerDrag}
+          onMouseOver={() => setDividerHovered(true)}
+          onMouseOut={() => setDividerHovered(false)}
+        >
+          {Array.from({ length: dividerHeight }, (_, index) => (
+            <text
+              key={index}
+              fg={dividerDragging ? C.blue : dividerHovered ? C.fg : GHUI_SEPARATOR}
+              content="│"
+            />
+          ))}
+        </box>
         <box style={{ flexGrow: 1 }}>
           {selectedRow ? (
             <PRDetail

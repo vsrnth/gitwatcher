@@ -5,7 +5,7 @@ import { Header } from "../src/ui/Header";
 import { PRList } from "../src/ui/PRList";
 import { StatusBar } from "../src/ui/StatusBar";
 import { SetupScreen } from "../src/ui/SetupScreen";
-import type { PRRow } from "../src/types";
+import type { Feed, PRRow } from "../src/types";
 import { pr, seedRows, tmpStore } from "./helpers";
 
 const cleanups: Array<() => void> = [];
@@ -63,7 +63,7 @@ test("FeedTabs active highlight differs between feeds", async () => {
 test("Header shows brand and updated freshness", async () => {
   const now = Date.now();
   const frame = await render(<Header width={80} lastPollAt={now} />, 1);
-  expect(frame).toContain("gitwatcher");
+  expect(frame).toContain("GITWATCHER");
   expect(frame).toContain("updated");
 });
 
@@ -84,7 +84,7 @@ test("PRList groups by repo with unread markers and selection highlight", async 
   expect(rows[0]!.unread).toBe(true);
   expect(rows[1]!.unread).toBe(false);
 
-  const frame = await render(<PRList rows={rows} selectedIndex={0} width={80} />, 4);
+  const frame = await render(<PRList rows={rows} selectedIndex={0} width={80} feed="mine" />, 4);
   // repo group header with seen/total counts
   expect(frame).toContain("▸ o/r");
   expect(frame).toContain("1/2");
@@ -94,18 +94,48 @@ test("PRList groups by repo with unread markers and selection highlight", async 
   expect(rowLine("#1 First")).toContain("●");
   expect(rowLine("#2 Second")).not.toContain("●");
 
-  const setup = await testRender(<PRList rows={rows} selectedIndex={0} width={80} />, {
+  let clickedIndex = -1;
+  const setup = await testRender(
+    <PRList
+      rows={rows}
+      selectedIndex={0}
+      width={80}
+      feed="mine"
+      onSelectIndex={(index) => { clickedIndex = index; }}
+    />,
+    {
     width: 80,
     height: 4,
-  });
+    },
+  );
   cleanups.push(() => setup.renderer.destroy());
   await setup.renderOnce();
   const spansLines = setup.captureSpans().lines;
   const bgOf = (lineIndex: number) => spansLines[lineIndex]?.spans[0]?.bg?.buffer;
   // line 0 is the repo header; line 1 is the selected data row
   const selBg = bgOf(1);
-  expect(Array.from(selBg ?? [])).toEqual([41, 49, 52, 255]);
-  expect(Array.from(bgOf(2) ?? [])).not.toEqual([41, 49, 52, 255]);
+  expect(Array.from(selBg ?? [])).toEqual([29, 36, 48, 255]);
+  expect(Array.from(bgOf(2) ?? [])).not.toEqual([29, 36, 48, 255]);
+
+  await setup.mockMouse.moveTo(10, 2);
+  await setup.flush();
+  await setup.mockMouse.click(10, 2);
+  expect(clickedIndex).toBe(1);
+});
+
+test("PRList shows a concise empty hint for each feed", async () => {
+  const hints: Record<Feed, string> = {
+    review_requested: "nothing needs review",
+    mentions: "no mentions",
+    mine: "no pull requests authored by you",
+    involves: "no pull requests involving you",
+  };
+
+  for (const feed of Object.keys(hints) as Feed[]) {
+    const frame = await render(<PRList rows={[]} selectedIndex={0} width={80} feed={feed} />, 1);
+    expect(frame).toContain(hints[feed]);
+    expect(frame).not.toContain("no pull requests\n");
+  }
 });
 
 test("StatusBar shows keybinding hints, notify state, api budget, error", async () => {
@@ -114,6 +144,7 @@ test("StatusBar shows keybinding hints, notify state, api budget, error", async 
     1,
   );
   expect(frame).toContain("r refresh");
+  expect(frame).toContain("d diff");
   expect(frame).toContain("enter open");
   expect(frame).toContain("notify:on");
   expect(frame).toContain("api 12");
@@ -127,8 +158,13 @@ test("StatusBar shows keybinding hints, notify state, api budget, error", async 
   expect(errFrame).toContain("boom");
 });
 
-test("SetupScreen shows auth instructions", async () => {
-  const frame = await render(<SetupScreen />, 10);
+test("SetupScreen shows auth instructions and q quits", async () => {
+  const setup = await testRender(<SetupScreen />, { width: 80, height: 10 });
+  cleanups.push(() => setup.renderer.destroy());
+  await setup.renderOnce();
+  const frame = setup.captureCharFrame();
   expect(frame).toContain("gh auth login");
   expect(frame).toContain("GH_TOKEN");
+  setup.mockInput.pressKey("q");
+  expect(setup.renderer.isDestroyed).toBe(true);
 });

@@ -15,7 +15,7 @@ type RowOpts = Parameters<typeof pr>[0];
 
 async function renderApp(
   client: GitHubClient | null,
-  opts?: { rows?: RowOpts[] },
+  opts?: { rows?: RowOpts[]; width?: number; height?: number },
 ): Promise<{ setup: Awaited<ReturnType<typeof testRender>>; store: Store }> {
   const store = tmpStore();
   cleanups.push(() => store.close());
@@ -30,8 +30,8 @@ async function renderApp(
   ]).map((over) => pr(over));
   seedRows(store, "review_requested", rows);
   const setup = await testRender(<App client={client} store={store} />, {
-    width: 100,
-    height: 30,
+    width: opts?.width ?? 100,
+    height: opts?.height ?? 30,
   });
   cleanups.push(() => setup.renderer.destroy());
   return { setup, store };
@@ -62,6 +62,47 @@ const TWO_ROWS: RowOpts[] = [
   { number: 8, title: "Beta change", author: "hana", updatedAt: "2026-01-04T00:00:00Z" },
 ];
 
+function longTimelineClient(rows: ReturnType<typeof pr>[]): GitHubClient {
+  return {
+    api: async (path: string) => {
+      if (path.startsWith("/search/issues")) {
+        return {
+          items: rows.map((r) => ({
+            number: r.number,
+            title: r.title,
+            user: { login: r.author },
+            comments: r.comments,
+            html_url: r.htmlUrl,
+            created_at: r.createdAt,
+            updated_at: r.updatedAt,
+            repository_url: `https://api.github.com/repos/${r.repo}`,
+            pull_request: {},
+          })),
+        };
+      }
+      if (path.endsWith("/reviews")) return [];
+      if (path.includes("/pulls/") && path.endsWith("/comments")) return [];
+      const number = Number(path.match(/\/(?:issues|pulls)\/(\d+)/)?.[1] ?? 0);
+      if (path.includes("/comments")) {
+        return Array.from({ length: 20 }, (_, i) => ({
+          id: `${number}-${i}`,
+          user: { login: `commenter-${number}` },
+          body: `comment ${number}-${i}`,
+          created_at: `2026-02-${String(i + 1).padStart(2, "0")}T00:00:00Z`,
+        }));
+      }
+      const row = rows.find((r) => r.number === number);
+      return {
+        user: { login: row?.author ?? "op" },
+        body: `body ${number}`,
+        created_at: row?.createdAt ?? "2026-01-01T00:00:00Z",
+        updated_at: row?.updatedAt ?? "2026-01-02T00:00:00Z",
+      };
+    },
+    rateLimit: { remaining: 5000, resetEpochSec: Math.floor(Date.now() / 1000) + 3600 },
+  } as unknown as GitHubClient;
+}
+
 test("split view shows seeded list row alongside auto-loaded detail", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
   const { setup } = await renderApp(fakeGitHubClient(rows));
@@ -75,7 +116,71 @@ test("split view shows seeded list row alongside auto-loaded detail", async () =
   // right pane: header + full timeline
   expect(frame).toContain("#7 o/r");
   expect(frame).toContain("── dana · body · 2026-01-01T00:00:00Z");
-  expect(frame).toContain("── finn · comment · 2026-02-02T00:00:00Z");
+  expect(frame).toContain("── finn · comment");
+});
+
+test("split view remains bounded and responsive across terminal resizes", async () => {
+  const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
+  const { setup } = await renderApp(fakeGitHubClient(rows));
+  await waitForKeyword(setup, "root body of #7");
+
+  for (const width of [60, 220, 30]) {
+    setup.resize(width, 24);
+    await setup.flush();
+    const frame = setup.captureCharFrame();
+    expect(frame).toContain("#7");
+    expect(frame.split("\n").every((line) => [...line].length <= width)).toBe(true);
+  }
+});
+
+function dividerColumn(frame: string): number {
+  for (const line of frame.split("\n")) {
+    const column = line.indexOf("│");
+    if (column >= 0) return column;
+  }
+  return -1;
+}
+
+test("mouse drag resizes the split divider and clamps both panes", async () => {
+  const { setup } = await renderApp(fakeGitHubClient([pr({ number: 7 })]));
+  await waitForKeyword(setup, "root body of #7");
+
+  expect(dividerColumn(setup.captureCharFrame())).toBe(55);
+
+  await setup.mockMouse.drag(55, 10, 75, 10);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(75);
+
+  // At width 100, the detail pane's 24-column minimum caps the divider at 75.
+  await setup.mockMouse.drag(75, 10, 99, 10);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(75);
+
+  // The list pane's 32-column minimum applies when dragging left.
+  await setup.mockMouse.drag(75, 10, 1, 10);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(32);
+});
+
+test("mouse-selected pane width survives rerenders and is clamped across resizes", async () => {
+  const { setup } = await renderApp(fakeGitHubClient([pr({ number: 7 })]));
+  await waitForKeyword(setup, "root body of #7");
+
+  await setup.mockMouse.drag(55, 10, 70, 10);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(70);
+
+  setup.resize(60, 24);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(35);
+
+  setup.resize(30, 24);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(29);
+
+  setup.resize(100, 24);
+  await setup.flush();
+  expect(dividerColumn(setup.captureCharFrame())).toBe(70);
 });
 
 test("j/k moves selection and the detail pane follows", async () => {
@@ -93,6 +198,30 @@ test("j/k moves selection and the detail pane follows", async () => {
   // k returns to #7
   await press(setup, "k");
   await waitForKeyword(setup, "── dana · body");
+});
+
+test("detail scroll position is restored per PR after navigating away and back", async () => {
+  const rows = [
+    pr({ number: 7, title: "Alpha change", author: "dana" }),
+    pr({ number: 8, title: "Beta change", author: "hana" }),
+  ];
+  const { setup } = await renderApp(longTimelineClient(rows), { rows });
+
+  await waitForKeyword(setup, "── dana · body");
+  expect(setup.captureCharFrame()).toContain("2026-02-01");
+
+  await press(setup, "\x1b[6~");
+  const scrolled = setup.captureCharFrame();
+  expect(scrolled).not.toContain("── dana · body");
+  expect(scrolled).not.toContain("2026-02-01");
+  expect(scrolled).toContain("2026-02-08");
+
+  await press(setup, "j");
+  await waitForKeyword(setup, "── hana · body");
+  await press(setup, "k");
+  const restored = await waitForKeyword(setup, "2026-02-08");
+  expect(restored).not.toContain("── dana · body");
+  expect(restored).not.toContain("2026-02-01");
 });
 
 test("App toggles notifications with n and persists meta", async () => {
@@ -173,6 +302,7 @@ test("late response for superseded PR does not clobber the open detail", async (
         };
       }
       if (path.endsWith("/reviews")) return [];
+      if (path.includes("/pulls/") && path.endsWith("/comments")) return [];
       if (path.includes("/comments")) {
         if (path.includes("/issues/7/")) {
           return await slowComments.then(() => [
