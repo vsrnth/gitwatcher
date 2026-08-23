@@ -5,6 +5,7 @@ import type { Store } from "./db/store";
 import type { GitHubClient } from "./github/client";
 import { fetchConversation, fetchPullStack } from "./github/pr";
 import type { ReviewThread } from "./github/reviewThreads";
+import { postGeneralComment } from "./github/comments";
 import type { PRStack } from "./github/stack";
 import { findHunk, launchHunkPatch } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
@@ -18,6 +19,7 @@ import { FeedTabs } from "./ui/FeedTabs";
 import { PRList } from "./ui/PRList";
 import { PRDetail } from "./ui/PRDetail";
 import { StatusBar } from "./ui/StatusBar";
+import { CommentComposer, type CommentComposerState } from "./ui/CommentComposer";
 import { C } from "./ui/theme";
 
 type DetailTarget = {
@@ -50,6 +52,9 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
+  const [commentError, setCommentError] = useState<string | null>(null);
+  const [composer, setComposer] = useState<CommentComposerState | null>(null);
+  const [commentTarget, setCommentTarget] = useState<DetailTarget | null>(null);
   const [listWidthOverride, setListWidthOverride] = useState<number | null>(null);
   const [dividerHovered, setDividerHovered] = useState(false);
   const [dividerDragging, setDividerDragging] = useState(false);
@@ -68,6 +73,10 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const activeDetailKeyRef = useRef<string | null>(null);
   const dividerDraggingRef = useRef(false);
   const diffOpeningRef = useRef(false);
+  const composerRef = useRef<CommentComposerState | null>(null);
+  composerRef.current = composer;
+  const commentTargetRef = useRef<DetailTarget | null>(null);
+  commentTargetRef.current = commentTarget;
   // Synchronous mirror of the loaded target: updated when a load starts so late
   // async results can be dropped without waiting for a re-render.
   const loadedTargetRef = useRef<string | null>(null);
@@ -87,7 +96,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     dispatch({ type: "set_feed", feed });
   }
 
-  async function loadDetail(target: DetailTarget): Promise<void> {
+  async function loadDetail(target: DetailTarget, force = false): Promise<void> {
     const key = `${target.repo}#${target.number}`;
     loadedTargetRef.current = key;
     setEntries([]);
@@ -100,7 +109,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       setDetailStack(cachedStack.value);
       let loaded = cached.entries;
       let loadedThreads = cached.reviewThreads;
-      if (!cached.fresh && props.client !== null) {
+      if ((!cached.fresh || force) && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
         // Another selection superseded this one: drop the late result.
         if (loadedTargetRef.current !== key) return;
@@ -225,6 +234,42 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     }
   }
 
+  function reviewComment(body: string): void {
+    const trimmed = body.trim();
+    if (!trimmed) {
+      setCommentError("comment cannot be empty");
+      return;
+    }
+    setCommentError(null);
+    setComposer({ stage: "confirm", body: trimmed });
+  }
+
+  async function submitComment(body: string): Promise<void> {
+    const target = commentTargetRef.current;
+    if (props.client === null || target === null || composerRef.current?.stage === "posting") return;
+    const posting = { stage: "posting" as const, body };
+    composerRef.current = posting;
+    setComposer(posting);
+    setCommentError(null);
+    try {
+      await postGeneralComment(props.client, target.repo, target.number, body);
+    } catch (error) {
+      setCommentError(error instanceof Error ? error.message : String(error));
+      const retry = { stage: "compose" as const, body };
+      composerRef.current = retry;
+      setComposer(retry);
+      return;
+    }
+    composerRef.current = null;
+    setComposer(null);
+    commentTargetRef.current = null;
+    setCommentTarget(null);
+    const current = rowRef.current;
+    if (current?.repo === target.repo && current.number === target.number) {
+      await loadDetail(target, true);
+    }
+  }
+
   function beginDividerDrag(event: MouseEvent): void {
     if (event.button !== 0) return;
     dividerDraggingRef.current = true;
@@ -247,6 +292,21 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   useKeyboard((key) => {
     const st = stateRef.current;
     const len = rowsRef.current.length;
+    const activeComposer = composerRef.current;
+
+    if (activeComposer !== null) {
+      if (activeComposer.stage !== "posting" && key.name === "escape") {
+        setComposer(null);
+        commentTargetRef.current = null;
+        setCommentTarget(null);
+        setCommentError(null);
+      } else if (activeComposer.stage === "confirm" && key.name === "y") {
+        void submitComment(activeComposer.body);
+      } else if (activeComposer.stage === "confirm" && key.name === "e") {
+        setComposer({ stage: "compose", body: activeComposer.body });
+      }
+      return;
+    }
 
     if (key.name >= "1" && key.name <= "5" && key.name.length === 1 && !key.ctrl) {
       selectFeed(FEEDS[Number(key.name) - 1]);
@@ -293,6 +353,14 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         return;
       case "n":
         void toggleNotifications(props.store).then(() => dispatch({ type: "toggle_notifs" }));
+        return;
+      case "c":
+        if (props.client !== null && rowRef.current !== null) {
+          commentTargetRef.current = rowRef.current;
+          setCommentTarget(rowRef.current);
+          setCommentError(null);
+          setComposer({ stage: "compose", body: "" });
+        }
         return;
     }
   });
@@ -366,11 +434,20 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
           )}
         </box>
       </box>
+      {composer !== null && commentTarget !== null && (
+        <CommentComposer
+          target={`${commentTarget.repo}#${commentTarget.number}`}
+          state={composer}
+          width={totalWidth}
+          error={commentError}
+          onReview={reviewComment}
+        />
+      )}
       <StatusBar
         rateRemaining={rateRemaining}
         notifsOn={state.notifsOn}
         sweeping={state.sweeping}
-        error={diffError ?? state.error}
+        error={diffError ?? commentError ?? state.error}
       />
     </box>
   );

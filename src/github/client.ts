@@ -83,18 +83,41 @@ export class GitHubClient {
     return this.#request(path, "application/vnd.github+json", (res) => res.json() as Promise<T>);
   }
 
+  /**
+   * Send a JSON mutation to GitHub.
+   *
+   * Mutations intentionally make one request only. A timeout or a transient
+   * 5xx can happen after GitHub accepted the mutation, so retrying here could
+   * create duplicate comments.
+   */
+  async post<T>(path: string, body: unknown): Promise<T> {
+    return this.#request(path, "application/vnd.github+json", (res) => res.json() as Promise<T>, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      retry: false,
+    });
+  }
+
   /** Fetch a GitHub endpoint as authenticated plain text (used for raw diffs). */
   async text(path: string): Promise<string> {
     return this.#request(path, "application/vnd.github.diff", (res) => res.text());
   }
 
-  async #request<T>(path: string, accept: string, parse: (res: Response) => Promise<T>): Promise<T> {
+  async #request<T>(
+    path: string,
+    accept: string,
+    parse: (res: Response) => Promise<T>,
+    options: { method?: "GET" | "POST"; body?: string; headers?: Record<string, string>; retry?: boolean } = {},
+  ): Promise<T> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#token}`,
       Accept: accept,
       "X-GitHub-Api-Version": "2026-03-10",
       "User-Agent": "gitwatcher",
+      ...options.headers,
     };
+    const retry = options.retry ?? true;
     let attempt = 0;
     let waitedOnRetryAfter = false;
 
@@ -102,12 +125,14 @@ export class GitHubClient {
       let res: Response;
       try {
         res = await fetch(`https://api.github.com${path}`, {
+          method: options.method ?? "GET",
           headers,
+          ...(options.body === undefined ? {} : { body: options.body }),
           redirect: "follow",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch (err) {
-        if (attempt < MAX_RETRIES) {
+        if (retry && attempt < MAX_RETRIES) {
           await sleep(BACKOFF_MS[attempt]);
           attempt++;
           continue;
@@ -120,7 +145,7 @@ export class GitHubClient {
       if (res.status === 403 || res.status === 429) {
         const raw = res.headers.get("retry-after");
         const retryAfterSec = raw === null ? NaN : Number(raw);
-        if (!waitedOnRetryAfter && Number.isFinite(retryAfterSec) && retryAfterSec >= 0 && retryAfterSec <= RETRY_AFTER_WAIT_CAP_SEC) {
+        if (retry && !waitedOnRetryAfter && Number.isFinite(retryAfterSec) && retryAfterSec >= 0 && retryAfterSec <= RETRY_AFTER_WAIT_CAP_SEC) {
           waitedOnRetryAfter = true;
           await sleep(retryAfterSec * 1000);
           continue;
@@ -129,7 +154,7 @@ export class GitHubClient {
       }
 
       if (!res.ok) {
-        if (res.status >= 500 && attempt < MAX_RETRIES) {
+        if (retry && res.status >= 500 && attempt < MAX_RETRIES) {
           await sleep(BACKOFF_MS[attempt]);
           attempt++;
           continue;

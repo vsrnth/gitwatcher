@@ -220,3 +220,57 @@ describe("GitHubClient.api", () => {
     expect(calls.length).toBe(1);
   });
 });
+
+describe("GitHubClient.post", () => {
+  test("sends a JSON POST with required headers and returns parsed JSON", async () => {
+    mockFetch(() => jsonResponse(201, { id: 42, body: "hello" }));
+    const client = new GitHubClient("tok123");
+
+    const result = await client.post<{ id: number; body: string }>("/repos/o/r/issues/1/comments", {
+      body: "hello",
+    });
+
+    expect(result).toEqual({ id: 42, body: "hello" });
+    expect(calls.length).toBe(1);
+    expect(calls[0].url).toBe("https://api.github.com/repos/o/r/issues/1/comments");
+    expect(calls[0].init?.method).toBe("POST");
+    expect(calls[0].init?.body).toBe(JSON.stringify({ body: "hello" }));
+    const h = new Headers(calls[0].init?.headers);
+    expect(h.get("Authorization")).toBe("Bearer tok123");
+    expect(h.get("Accept")).toBe("application/vnd.github+json");
+    expect(h.get("Content-Type")).toBe("application/json");
+    expect(h.get("X-GitHub-Api-Version")).toBe("2026-03-10");
+    expect(h.get("User-Agent")).toBe("gitwatcher");
+  });
+
+  test("does not retry a 5xx response", async () => {
+    mockFetch(() => jsonResponse(502, { message: "bad gateway" }));
+    const client = new GitHubClient("t");
+
+    const err = await client.post("/repos/o/r/issues/1/comments", { body: "hello" }).catch((e: unknown) => e);
+
+    expect(err).toMatchObject({ status: 502, path: "/repos/o/r/issues/1/comments" });
+    expect(calls.length).toBe(1);
+  });
+
+  test("does not retry a network rejection", async () => {
+    mockFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    const client = new GitHubClient("t");
+
+    await expect(client.post("/repos/o/r/issues/1/comments", { body: "hello" })).rejects.toThrow("fetch failed");
+    expect(calls.length).toBe(1);
+  });
+
+  test("propagates a non-success response without retrying", async () => {
+    mockFetch(() => jsonResponse(422, { message: "Validation Failed" }));
+    const client = new GitHubClient("t");
+
+    const err = await client.post("/repos/o/r/issues/1/comments", { body: "" }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 422, path: "/repos/o/r/issues/1/comments" });
+    expect(calls.length).toBe(1);
+  });
+});

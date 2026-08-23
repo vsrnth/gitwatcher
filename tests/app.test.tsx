@@ -284,6 +284,35 @@ test("App initializes notifications from persisted meta", async () => {
   expect(frame).toContain("notify:off");
 });
 
+test("App composes, confirms, and posts one pull request comment", async () => {
+  const posted: Array<{ path: string; body: unknown }> = [];
+  const base = fakeGitHubClient([pr({})]);
+  const client = {
+    ...base,
+    post: async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { id: 99, body: (body as { body: string }).body };
+    },
+  } as unknown as GitHubClient;
+  const { setup } = await renderApp(client);
+
+  await waitForKeyword(setup, "── a · body");
+  setup.mockInput.pressKey("c");
+  await setup.waitForFrame((frame) => frame.includes("NEW COMMENT · o/r#1"));
+  await setup.mockInput.typeText("Looks good from the terminal.");
+  setup.mockInput.pressKey("s", { ctrl: true });
+  const confirmation = await setup.waitForFrame((frame) => frame.includes("CONFIRM COMMENT · o/r#1"));
+  expect(confirmation).toContain("Looks good from the terminal.");
+
+  setup.mockInput.pressKey("y");
+  for (let i = 0; i < 40 && posted.length === 0; i++) await Bun.sleep(10);
+  expect(posted).toEqual([{
+    path: "/repos/o/r/issues/1/comments",
+    body: { body: "Looks good from the terminal." },
+  }]);
+  await setup.waitForFrame((frame) => !frame.includes("CONFIRM COMMENT"));
+});
+
 test("failed load keeps unread; moving away and back retries and clears it", async () => {
   const rows = TWO_ROWS.map((o) => pr(o));
   const base = fakeGitHubClient(rows);

@@ -10,9 +10,9 @@ export function StatusBar(props: {
   const items: HintItem[] = [
     { key: "j/k", label: "move" },
     { key: "enter", label: "open" },
-    { key: "o", label: "web" },
     { key: "r", label: "refresh" },
     { key: "d", label: "diff" },
+    { key: "c", label: "comment" },
     { key: "n", label: `notify:${props.notifsOn ? "on" : "off"}` },
     { key: `api ${props.rateRemaining ?? "?"}`, label: "" },
     { key: "↻", label: "syncing…", when: props.sweeping, color: C.repoGold },
