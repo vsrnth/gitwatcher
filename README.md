@@ -43,6 +43,8 @@ number.
 - Inline review conversations are grouped by their top-level comment and file.
   Their diff hunk is shown directly in the reader, with the commented line or
   range highlighted. General comments and review events stay in Activity.
+- Descriptions and comments render Markdown plus GitHub's common embedded HTML
+  elements, including changelog details, headings, lists, code, and links.
 - `d` opens the selected PR patch in Hunk when `hunk` is installed.
 - `c` writes a general PR comment. `[` / `]` selects an inline thread and `t`
   replies to it. Use `Ctrl+S` to review either message, then `y` to post, `e`

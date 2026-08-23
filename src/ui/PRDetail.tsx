@@ -5,6 +5,7 @@ import type { TimelineEntry, TimelineEntryKind } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 import { renderLinkedMarkdownNode } from "./markdownLinks";
+import { githubHtmlToMarkdown } from "./githubHtml";
 import { ReviewThreads } from "./ReviewThreads";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { fitCell } from "./primitives";
@@ -85,7 +86,7 @@ export function PRDetail(props: {
         </box>
         {body.trim().length > 0 && (
           <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>
-            <markdown content={body} syntaxStyle={MARKDOWN_SYNTAX_STYLE} renderNode={renderLinkedMarkdownNode} />
+            <markdown content={githubHtmlToMarkdown(body)} syntaxStyle={MARKDOWN_SYNTAX_STYLE} renderNode={renderLinkedMarkdownNode} />
           </box>
         )}
       </box>

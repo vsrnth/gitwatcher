@@ -2,6 +2,7 @@ import { TextAttributes } from "@opentui/core";
 import type { ReviewComment, ReviewThread } from "../github/reviewThreads";
 import { commentTarget, parseCommentDiff, parseDiffHunk } from "../github/reviewThreads";
 import { renderLinkedMarkdownNode } from "./markdownLinks";
+import { githubHtmlToMarkdown } from "./githubHtml";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { C, displayWidth, truncate } from "./theme";
 import { timeLabel } from "./relative";
@@ -94,7 +95,7 @@ function CommentBody(props: { comment: ReviewComment; width: number }) {
   return (
     <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 4, paddingRight: 1 }}>
       <markdown
-        content={props.comment.body || "(empty comment)"}
+        content={githubHtmlToMarkdown(props.comment.body || "(empty comment)")}
         syntaxStyle={MARKDOWN_SYNTAX_STYLE}
         renderNode={renderLinkedMarkdownNode}
       />
