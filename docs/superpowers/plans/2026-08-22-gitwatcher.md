@@ -542,10 +542,10 @@ export function App(props: { client: GitHubClient | null; store: Store });
 
 **Files:** none new.
 
-- [ ] **Step 1: `bun test`** — entire suite green.
-- [ ] **Step 2: `bun run typecheck`** — clean (or fix trivial typing fallout).
-- [ ] **Step 3: Live smoke under PTY** (main session does this via hub): start `bun run src/index.tsx` in a hub process; observe frames; send keys `j`, `enter`, `escape`, `q`; verify list renders real GitHub data when `gh auth token` exists (host has gh configured — verify `gh auth token` non-empty first; if host unauthenticated, seed the store with fixtures and verify offline rendering instead).
-- [ ] **Step 4: Fix anything found; re-run suite. Commit any fixes.**
+- [x] **Step 1: `bun test`** — entire suite green.
+- [x] **Step 2: `bun run typecheck`** — clean (or fix trivial typing fallout).
+- [x] **Step 3: Live smoke under PTY** (main session does this via hub): start `bun run src/index.tsx` in a hub process; observe frames; send keys `j`, `enter`, `escape`, `q`; verify list renders real GitHub data when `gh auth token` exists (host has gh configured — verify `gh auth token` non-empty first; if host unauthenticated, seed the store with fixtures and verify offline rendering instead).
+- [x] **Step 4: Fix anything found; re-run suite. Commit any fixes.**
 
 ## Self-review notes
 
@@ -563,7 +563,51 @@ retired. Remaining work:
 
 - [ ] **Live smoke under PTY with real auth**: verify `gh auth token`, launch `bun run src/index.tsx`, confirm all four feeds populate from live search results, `j/k` swaps the reader, `o` opens the browser, `n` toggles + persists, `r` refreshes, `q` quits cleanly.
 - [ ] **Resize handling**: pane widths derive from `renderer.width` at render time; exercise a real terminal resize (narrow <80 and wide >200 cols) and verify column alignment, truncation, and the divider hold.
-- [ ] **Reader line overflow**: `<markdown>` output wider than the right pane currently clips; decide between enabling wrap in the scrollbox/markdown component or clipping with a visual continuation marker, then cover with a render test using a long body.
-- [ ] **Detail scroll memory**: reader resets to top on selection change; optionally remember scroll offset per `(repo, number)` while navigating back and forth within a session.
-- [ ] **Empty-state polish**: per-feed empty hints ("nothing needs review", "no mentions") instead of the generic "no pull requests".
+- [x] **Reader line overflow**: `<markdown>` output wider than the right pane currently clips; decide between enabling wrap in the scrollbox/markdown component or clipping with a visual continuation marker, then cover with a render test using a long body.
+- [x] **Detail scroll memory**: reader resets to top on selection change; optionally remember scroll offset per `(repo, number)` while navigating back and forth within a session.
+- [x] **Empty-state polish**: per-feed empty hints ("nothing needs review", "no mentions") instead of the generic "no pull requests".
 
+---
+
+## ghui-derived visual redesign
+
+Reference: `https://github.com/kitlangton/ghui` (MIT). Adapt its visual language to
+gitwatcher's existing read-only four-feed product rather than importing unrelated
+features.
+
+- [x] **Theme and primitives**: warm dark palette, gold section headings, blue links/repositories,
+  muted warm metadata, semantic status colors, glyph dividers, padded single-line rows, and compact
+  key/label footer hints.
+- [x] **App shell**: `GITWATCHER` breadcrumb header with right-aligned sync status; feed queue bar;
+  master-detail split joined by a `│` divider; mouse-draggable pane sizing with hover/drag feedback
+  and narrow-terminal clamps.
+- [x] **PR list**: `PULL REQUESTS` section title, colored repository groups, compact aligned PR rows,
+  unread/review markers, age/comment metadata, selected full-row background, mouse hover/select, and
+  feed-specific empty/loading/error treatments.
+- [x] **Conversation detail**: ghui-style subject header and horizontal section dividers; warm metadata;
+  comment/review markers; indented wrapped bodies; semantic review colors; preserved scroll memory.
+- [x] **Clickable links**: highlight markdown links and bare URLs using the link color + underline and
+  emit OSC-8 terminal hyperlinks; make the PR number/URL clickable as well.
+- [x] **Footer/status**: ghui-style colored key hints plus compact API/notification/sync/error state.
+- [x] **Verification**: render tests for palette/layout/selection/links, mouse divider drag/clamping,
+  narrow/wide terminal resize, and full `bun test` + `bun run typecheck`.
+
+### Hunk diff handoff
+
+- [x] Add `GitHubClient` support for authenticated text responses using the GitHub diff media type,
+  preserving timeout, retry, and rate-limit behavior.
+- [x] Bind `d` to fetch the selected PR's unified patch and open it with
+  `hunk patch <temporary.patch>` using inherited terminal I/O.
+- [x] Suspend OpenTUI before Hunk starts; always resume it and remove the temporary patch afterward.
+- [x] Detect a missing Hunk executable, prevent concurrent handoffs, and surface launch/fetch errors
+  in the status bar.
+- [x] Cover argv, patch contents, suspend/resume, cleanup, missing executable, and failure paths.
+
+### Native PR stack membership
+
+- [x] Validate GitHub's native Pull payload `stack` metadata and show its layer/base summary in
+  detail views, with cache persistence and malformed-data suppression.
+
+## Working convention
+
+Keep follow-up work in small, self-contained, always-green commits with concise imperative subjects.
