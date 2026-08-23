@@ -81,7 +81,7 @@ function longTimelineClient(rows: ReturnType<typeof pr>[]): GitHubClient {
           })),
         };
       }
-      if (path.endsWith("/reviews")) return [];
+      if (path.includes("/reviews")) return [];
       if (path.includes("/pulls/") && path.includes("/comments")) return [];
       const number = Number(path.match(/\/(?:issues|pulls)\/(\d+)/)?.[1] ?? 0);
       if (path.includes("/comments")) {
@@ -116,7 +116,7 @@ test("split view shows seeded list row alongside auto-loaded detail", async () =
   expect(frame).toContain("Add widget support");
   // right pane: header + full timeline
   expect(frame).toContain("#7 o/r");
-  expect(frame).toContain("── dana · body · 2026-01-01T00:00:00Z");
+  expect(frame).toContain("── dana · body ·");
   expect(frame).toContain("── finn · comment");
 });
 
@@ -210,7 +210,9 @@ test("mouse-selected pane width survives rerenders and is clamped across resizes
 
   setup.resize(30, 24);
   await setup.flush();
-  expect(dividerColumn(setup.captureCharFrame())).toBe(29);
+  const narrowFrame = setup.captureCharFrame();
+  expect(dividerColumn(narrowFrame)).toBe(-1);
+  expect(narrowFrame).toContain("#7");
 
   setup.resize(100, 24);
   await setup.flush();
@@ -242,20 +244,22 @@ test("detail scroll position is restored per PR after navigating away and back",
   const { setup } = await renderApp(longTimelineClient(rows), { rows });
 
   await waitForKeyword(setup, "── dana · body");
-  expect(setup.captureCharFrame()).toContain("2026-02-01");
+  await setup.mockMouse.drag(55, 10, 32, 10);
+  await setup.flush();
+  expect(setup.captureCharFrame()).toContain("Feb 1, 2026");
 
   await press(setup, "\x1b[6~");
   const scrolled = setup.captureCharFrame();
   expect(scrolled).not.toContain("── dana · body");
-  expect(scrolled).not.toContain("2026-02-01");
-  expect(scrolled).toContain("2026-02-08");
+  expect(scrolled).not.toContain("Feb 1, 2026");
+  expect(scrolled).toContain("Feb 8, 2026");
 
   await press(setup, "j");
   await waitForKeyword(setup, "── hana · body");
   await press(setup, "k");
-  const restored = await waitForKeyword(setup, "2026-02-08");
+  const restored = await waitForKeyword(setup, "Feb 8, 2026");
   expect(restored).not.toContain("── dana · body");
-  expect(restored).not.toContain("2026-02-01");
+  expect(restored).not.toContain("Feb 1, 2026");
 });
 
 test("App toggles notifications with n and persists meta", async () => {
@@ -355,7 +359,7 @@ test("App replies to the selected inline review thread", async () => {
   }]);
 });
 
-test("failed load keeps unread; moving away and back retries and clears it", async () => {
+test("failed load keeps unread; retrying preserves it until explicitly marked read", async () => {
   const rows = TWO_ROWS.map((o) => pr(o));
   const base = fakeGitHubClient(rows);
   let commentCalls = 0;
@@ -379,9 +383,9 @@ test("failed load keeps unread; moving away and back retries and clears it", asy
   // move to #8 (loads fine), then back to #7 (retry succeeds)
   await press(setup, "j");
   await press(setup, "k");
-  for (let i = 0; i < 80 && store.feedPRs("review_requested")[0]!.unread; i++) {
-    await Bun.sleep(25);
-  }
+  await waitForKeyword(setup, "── dana · body");
+  expect(store.feedPRs("review_requested")[0]!.unread).toBe(true);
+  await press(setup, "m");
   expect(store.feedPRs("review_requested")[0]!.unread).toBe(false);
   const frame = setup.captureCharFrame();
   expect(frame).toContain("── dana · body"); // #7 timeline finally rendered
@@ -407,7 +411,7 @@ test("late response for superseded PR does not clobber the open detail", async (
           })),
         };
       }
-      if (path.endsWith("/reviews")) return [];
+      if (path.includes("/reviews")) return [];
       if (path.includes("/pulls/") && path.includes("/comments")) return [];
       if (path.includes("/comments")) {
         if (path.includes("/issues/7/")) {

@@ -3,17 +3,14 @@
 gitwatcher is a terminal GitHub pull-request monitor. Authenticate with
 `gh auth login` (or `GH_TOKEN`) and run `bun run src/index.tsx`.
 
-The app has five feeds: Review, Mentions, Mine, Involves, and All. `All`
-means every open PR in the authenticated account's accessible repositories;
-it never means every public PR on GitHub. Pull-request labels appear as compact,
-GitHub-colored badges beside each title.
+The app has four feeds: Review, Mentions, Mine, and Involves. Pull-request
+labels appear in an aligned, GitHub-colored column beside each title. Each
+feed intentionally shows the newest 100 matching pull requests.
 
 ## Repository allowlist
 
-The `All` feed searches every open PR in repositories accessible to the
-authenticated account. It first discovers those repositories through GitHub's
-`/user/repos` endpoint, so it never performs a global public search. To narrow
-the scope, add up to 16 repositories to the human-editable JSON file at
+To narrow every feed's scope, add up to 16 repositories to the human-editable
+JSON file at
 `$XDG_CONFIG_HOME/gitwatcher/config.json`, or at
 `~/.config/gitwatcher/config.json` when `XDG_CONFIG_HOME` is unset:
 
@@ -34,7 +31,13 @@ number.
 
 ## Review and comment workflow
 
-- `j` / `k` moves between PRs; keys `1` through `5` select a feed.
+- `j` / `k` moves between PRs; keys `1` through `4` select a feed.
+- `/` filters the current queue by repository, title, author, or label. `m`
+  explicitly toggles read/unread state; merely previewing a PR does not mark it
+  read.
+- Narrow terminals use one pane at a time: `Enter` opens the selected detail
+  and `Esc` returns to the queue. In split view, drag the divider with the
+  mouse to resize the panes.
 - Inline review conversations are grouped by their top-level comment and file.
   Their diff hunk is shown directly in the reader, with the commented line or
   range highlighted. General comments and review events stay in Activity.

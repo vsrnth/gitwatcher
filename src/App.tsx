@@ -16,7 +16,7 @@ import { FEEDS, type Feed, type PRRow, type TimelineEntry } from "./types";
 import { initialState, reducer } from "./state/store";
 import { Header } from "./ui/Header";
 import { FeedTabs } from "./ui/FeedTabs";
-import { PRList } from "./ui/PRList";
+import { groupQueueRows, PRList } from "./ui/PRList";
 import { PRDetail } from "./ui/PRDetail";
 import { StatusBar } from "./ui/StatusBar";
 import { CommentComposer, type CommentComposerState } from "./ui/CommentComposer";
@@ -45,7 +45,7 @@ function clamp(value: number, min: number, max: number): number {
 
 export function App(props: { client: GitHubClient | null; store: Store; config?: GitWatcherConfig }) {
   const [state, dispatch] = useReducer(reducer, undefined, () =>
-    initialState(notificationsEnabled(props.store)),
+    initialState(notificationsEnabled(props.store), props.store.lastCompletePollAt()),
   );
   const renderer = useRenderer();
   const [, forceResizeRender] = useState(0);
@@ -61,12 +61,25 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const [commentError, setCommentError] = useState<string | null>(null);
   const [composer, setComposer] = useState<CommentComposerState | null>(null);
   const [commentTarget, setCommentTarget] = useState<CommentTarget | null>(null);
+  const [commentSuccess, setCommentSuccess] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [narrowDetail, setNarrowDetail] = useState(false);
   const [listWidthOverride, setListWidthOverride] = useState<number | null>(null);
   const [dividerHovered, setDividerHovered] = useState(false);
   const [dividerDragging, setDividerDragging] = useState(false);
 
-  const rows: PRRow[] = props.store.feedPRs(state.activeFeed);
-  const selectedIndex = state.selected[state.activeFeed] ?? 0;
+  const allRows: PRRow[] = props.store.feedPRs(state.activeFeed);
+  const filterNeedle = filter?.trim().toLocaleLowerCase() ?? "";
+  const filteredRows: PRRow[] = filterNeedle.length === 0
+    ? allRows
+    : allRows.filter((row) => [row.repo, row.title, row.author, ...row.labels.map((label) => label.name)]
+      .some((field) => field.toLocaleLowerCase().includes(filterNeedle)));
+  const rows = groupQueueRows(filteredRows);
+  const selectedKey = state.selectedKeys[state.activeFeed];
+  const keyIndex = selectedKey === undefined ? -1 : rows.findIndex((row) => `${row.repo}#${row.number}` === selectedKey);
+  const selectedIndex = keyIndex >= 0 ? keyIndex : clamp(state.selected[state.activeFeed] ?? 0, 0, Math.max(0, rows.length - 1));
   const selectedRow = rows[selectedIndex] ?? null;
 
   // Mirrors consumed inside the useKeyboard callback to avoid stale closures.
@@ -90,6 +103,10 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   // Synchronous mirror of the loaded target: updated when a load starts so late
   // async results can be dropped without waiting for a re-render.
   const loadedTargetRef = useRef<string | null>(null);
+  const sweepInFlightRef = useRef(false);
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const listScrollRef = useRef<ScrollBoxRenderable | null>(null);
 
   const totalWidth = renderer.width;
   const canFitMinimumPanes = totalWidth >= LIST_MIN_WIDTH + DIVIDER_WIDTH + DETAIL_MIN_WIDTH;
@@ -100,26 +117,58 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const fallbackListWidth = Math.floor(totalWidth * 0.55);
   const listWidth = clamp(listWidthOverride ?? fallbackListWidth, minListWidth, maxListWidth);
   const detailWidth = Math.max(0, totalWidth - listWidth - DIVIDER_WIDTH);
-  const dividerHeight = Math.max(1, renderer.height - 3);
+  const composerHeight = composer === null ? 0 : 8;
+  const dividerHeight = Math.max(1, renderer.height - 3 - composerHeight);
+  const narrow = totalWidth < LIST_MIN_WIDTH + DIVIDER_WIDTH + DETAIL_MIN_WIDTH;
+
+  function feedback(message: string): void {
+    setActionMessage(message);
+    setTimeout(() => setActionMessage((current) => current === message ? null : current), 2500);
+  }
 
   function selectFeed(feed: Feed): void {
+    if (composerRef.current !== null) {
+      feedback("finish or cancel the comment before changing feeds");
+      return;
+    }
     dispatch({ type: "set_feed", feed });
+    setNarrowDetail(false);
   }
+
+  const rowKey = selectedRow ? `${selectedRow.repo}#${selectedRow.number}` : null;
+
+  useEffect(() => {
+    const keys = rows.map((row) => `${row.repo}#${row.number}`);
+    dispatch({ type: "sync_selection", feed: state.activeFeed, keys });
+    // A filtered view is a projection of the feed; preserve the stable PR key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.activeFeed, state.listsVersion, filter, allRows.length, rows.map((row) => `${row.repo}#${row.number}`).join("|")]);
+
+  useEffect(() => {
+    if (rowKey !== null) listScrollRef.current?.scrollChildIntoView(`pr:${rowKey}`);
+  }, [selectedIndex, rowKey]);
+
+  useEffect(() => {
+    if (selectedThreadRootId === null || reviewThreads.length === 0) return;
+    detailScrollRef.current?.scrollChildIntoView(`thread:${selectedThreadRootId}`);
+  }, [selectedThreadRootId, reviewThreads.length]);
 
   async function loadDetail(target: DetailTarget, force = false): Promise<void> {
     const key = `${target.repo}#${target.number}`;
     loadedTargetRef.current = key;
-    setEntries([]);
-    setReviewThreads([]);
     setSelectedThreadRootId(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
-      const cached = props.store.cachedTimeline(target.repo, target.number);
-      const cachedStack = cached.fresh ? props.store.cachedStackInfo(target.repo, target.number) : { known: false, value: null };
+      // Render stale cached data immediately. A refresh can then replace it,
+      // while a failed refresh leaves the useful conversation on screen.
+      const cached = props.store.cachedTimeline(target.repo, target.number, true);
+      const cachedStack = props.store.cachedStackInfo(target.repo, target.number);
       setDetailStack(cachedStack.value);
       let loaded = cached.entries;
       let loadedThreads = cached.reviewThreads;
+      setEntries(loaded);
+      setReviewThreads(loadedThreads);
       if ((!cached.fresh || force) && props.client !== null) {
         const conv = await fetchConversation(props.client, target.repo, target.number);
         // Another selection superseded this one: drop the late result.
@@ -152,8 +201,6 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       setEntries(loaded);
       setReviewThreads(loadedThreads);
       setSelectedThreadRootId(loadedThreads[0]?.rootId ?? null);
-      props.store.markSeen(target.repo, target.number);
-      dispatch({ type: "bump_lists" });
     } catch (e) {
       if (loadedTargetRef.current === key) {
         setDetailError(e instanceof Error ? e.message : String(e));
@@ -163,11 +210,11 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     }
   }
 
-  const rowKey = selectedRow ? `${selectedRow.repo}#${selectedRow.number}` : null;
   const rowRef = useRef(selectedRow);
   rowRef.current = selectedRow;
 
   useEffect(() => {
+    renderer.clearSelection();
     const previousKey = activeDetailKeyRef.current;
     if (previousKey !== null && previousKey !== rowKey) {
       const previousOffset = detailScrollRef.current?.scrollTop;
@@ -202,31 +249,59 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
 
   async function runSweep(suppressNotify: boolean): Promise<void> {
     if (props.client === null) return;
+    if (sweepInFlightRef.current) {
+      feedback("refresh already running");
+      return;
+    }
+    const pauseMs = autoPollDelayMs(props.client);
+    if (pauseMs > 0) {
+      feedback("refresh paused by GitHub rate limit");
+      dispatch({ type: "poll_done", at: null, error: "rate limit pause" });
+      return;
+    }
+    sweepInFlightRef.current = true;
     dispatch({ type: "sweeping", sweeping: true });
+    for (const feed of FEEDS) dispatch({ type: "feed_status", feed, loading: true });
     try {
       const result = await sweep(props.client, props.store, { suppressNotify, config: props.config });
-      const errors = Object.values(result.errors);
-      dispatch({ type: "poll_done", at: Date.now(), error: errors.length ? errors.join("; ") : null });
+      const errors = Object.entries(result.errors);
+      const errorText = errors.map(([feed, message]) => `${feed}: ${message}`).join("; ");
+      dispatch({ type: "poll_done", at: errors.length ? null : Date.now(), error: errors.length ? errorText : null });
+      for (const feed of FEEDS) {
+        dispatch({ type: "feed_status", feed, loading: false, error: result.errors[feed] ?? null, at: Date.now() });
+      }
       dispatch({ type: "bump_lists" });
     } finally {
+      sweepInFlightRef.current = false;
       dispatch({ type: "sweeping", sweeping: false });
     }
   }
 
-  function openInBrowser(): void {
+  async function openInBrowser(): Promise<void> {
     const url =
       rowRef.current?.htmlUrl ??
       rowsRef.current[(stateRef.current.selected[stateRef.current.activeFeed] ?? 0)]?.htmlUrl;
-    if (!url) return;
+    if (!url) {
+      feedback("no pull request selected");
+      return;
+    }
+    const command = process.platform === "darwin" ? ["open", url] : process.platform === "win32" ? ["cmd", "/c", "start", "", url] : ["xdg-open", url];
     try {
-      Bun.spawn(["xdg-open", url], { stdout: "ignore", stderr: "ignore" });
-    } catch {
-      // best-effort only
+      const processHandle = Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
+      const exitCode = await processHandle.exited;
+      if (exitCode !== 0) throw new Error(`browser opener exited ${exitCode}`);
+      feedback("opened in browser");
+    } catch (error) {
+      setDiffError(null);
+      feedback(`could not open browser: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   async function openDiff(): Promise<void> {
-    if (props.client === null || rowRef.current === null || diffOpeningRef.current) return;
+    if (props.client === null || rowRef.current === null || diffOpeningRef.current) {
+      feedback(props.client === null ? "GitHub is not connected" : "no pull request selected");
+      return;
+    }
     const binary = findHunk();
     if (binary === null) {
       setDiffError("hunk is not installed");
@@ -253,6 +328,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       return;
     }
     setCommentError(null);
+    setCommentSuccess(null);
     setComposer({ stage: "confirm", body: trimmed });
   }
 
@@ -280,6 +356,8 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
     setComposer(null);
     commentTargetRef.current = null;
     setCommentTarget(null);
+    setCommentSuccess("comment posted");
+    setTimeout(() => setCommentSuccess(null), 2500);
     const current = rowRef.current;
     if (current?.repo === target.repo && current.number === target.number) {
       await loadDetail(target, true);
@@ -287,14 +365,17 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   }
 
   function beginDividerDrag(event: MouseEvent): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || composerRef.current !== null) {
+      if (composerRef.current !== null) feedback("finish or cancel the comment before resizing");
+      return;
+    }
     dividerDraggingRef.current = true;
     setDividerDragging(true);
     event.preventDefault();
   }
 
   function updateDividerDrag(event: MouseEvent): void {
-    if (!dividerDraggingRef.current || event.button !== 0) return;
+    if (!dividerDraggingRef.current || event.button !== 0 || composerRef.current !== null) return;
     setListWidthOverride(event.x);
     event.preventDefault();
   }
@@ -324,8 +405,25 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       return;
     }
 
-    if (key.name >= "1" && key.name <= "5" && key.name.length === 1 && !key.ctrl) {
-      selectFeed(FEEDS[Number(key.name) - 1]);
+    if (helpOpen) {
+      if (key.name === "?" || key.name === "escape") setHelpOpen(false);
+      return;
+    }
+
+    if (filterRef.current !== null) {
+      if (key.name === "escape") {
+        setFilter(null);
+        feedback("queue filter cleared");
+      } else if (key.name === "backspace") {
+        setFilter((value) => value === null ? null : value.slice(0, -1));
+      } else if (!key.ctrl && !key.meta && key.name.length === 1) {
+        setFilter((value) => `${value ?? ""}${key.name}`);
+      }
+      return;
+    }
+
+    if (key.name >= "1" && key.name <= "9" && key.name.length === 1 && !key.ctrl && Number(key.name) <= FEEDS.length) {
+      selectFeed(FEEDS[Number(key.name) - 1]!);
       return;
     }
     switch (key.name) {
@@ -337,11 +435,23 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         return;
       case "j":
       case "down":
-        dispatch({ type: "move", delta: 1, len });
+        if (len === 0) {
+          feedback(filterNeedle ? "no queue rows match the filter" : "queue is empty");
+          return;
+        }
+        dispatch({ type: "move_with_keys", delta: 1, keys: rowsRef.current.map((row) => `${row.repo}#${row.number}`) });
         return;
       case "k":
       case "up":
-        dispatch({ type: "move", delta: -1, len });
+        if (len === 0) {
+          feedback(filterNeedle ? "no queue rows match the filter" : "queue is empty");
+          return;
+        }
+        dispatch({ type: "move_with_keys", delta: -1, keys: rowsRef.current.map((row) => `${row.repo}#${row.number}`) });
+        return;
+      case "/":
+        setFilter("");
+        feedback("filter: type repo, title, author, or label · esc clears");
         return;
       case "d":
         if (key.ctrl) detailScrollRef.current?.scrollBy(10);
@@ -357,12 +467,25 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         detailScrollRef.current?.scrollBy(-10);
         return;
       case "escape":
+        if (narrow && narrowDetail) {
+          setNarrowDetail(false);
+          return;
+        }
+        setHelpOpen(false);
+        return;
+      case "?":
+        setHelpOpen((open) => !open);
+        return;
       case "q":
         renderer.destroy();
         return;
       case "return":
+        if (narrow && !narrowDetail) {
+          setNarrowDetail(true);
+          return;
+        }
       case "o":
-        openInBrowser();
+        void openInBrowser();
         return;
       case "r":
         void runSweep(false);
@@ -370,6 +493,18 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       case "n":
         void toggleNotifications(props.store).then(() => dispatch({ type: "toggle_notifs" }));
         return;
+      case "m": {
+        const current = rowRef.current;
+        if (!current) {
+          feedback("no pull request selected");
+          return;
+        }
+        if (current.unread) props.store.markSeen(current.repo, current.number);
+        else props.store.markUnread(current.repo, current.number);
+        dispatch({ type: "bump_lists" });
+        feedback(`marked ${current.repo}#${current.number} ${current.unread ? "read" : "unread"}`);
+        return;
+      }
       case "c":
         if (props.client !== null && rowRef.current !== null) {
           const target = {
@@ -381,6 +516,8 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
           setCommentTarget(target);
           setCommentError(null);
           setComposer({ stage: "compose", body: "" });
+        } else {
+          feedback("no pull request selected");
         }
         return;
       case "t": {
@@ -402,6 +539,8 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
           setCommentTarget(target);
           setCommentError(null);
           setComposer({ stage: "compose", body: "" });
+        } else {
+          feedback(thread === undefined ? "no review thread selected" : "no pull request selected");
         }
         return;
       }
@@ -428,26 +567,43 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
       onMouseDragEnd={endDividerDrag}
       onMouseUp={endDividerDrag}
     >
-      <Header width={totalWidth} lastPollAt={state.lastPollAt} />
-      <box style={{ flexDirection: "row", flexGrow: 1 }}>
-        <box style={{ flexDirection: "column", flexShrink: 0, width: listWidth }}>
+      <Header
+        width={totalWidth}
+        lastPollAt={state.lastPollAt}
+        staleFeeds={FEEDS.filter((feed) => state.feedStatus[feed]?.error).map((feed) => feed)}
+      />
+      {narrow && !narrowDetail ? (
+        <box style={{ flexDirection: "column", flexGrow: 1 }}>
           <FeedTabs
             store={props.store}
             active={state.activeFeed}
             listsVersion={state.listsVersion}
             onSelect={selectFeed}
+            disabled={composer !== null || helpOpen}
+            statuses={state.feedStatus}
+            width={totalWidth}
           />
-          <scrollbox style={{ flexGrow: 1 }}>
+          {filter !== null && <text fg={C.accent} content={`filter /${filter}  · esc clears`} />}
+          <scrollbox ref={listScrollRef} style={{ flexGrow: 1 }}>
             <PRList
               rows={rows}
               selectedIndex={selectedIndex}
               width={Math.max(1, listWidth - 1)}
               feed={state.activeFeed}
-              onSelectIndex={(index) => dispatch({ type: "move", delta: index - selectedIndex, len: rows.length })}
+              onSelectIndex={composer === null && !helpOpen ? (index) => dispatch({ type: "select_index", index, keys: rows.map((row) => `${row.repo}#${row.number}`) }) : undefined}
             />
           </scrollbox>
         </box>
-        <box
+      ) : (
+      <box style={{ flexDirection: "row", flexGrow: 1 }}>
+        {!narrow && <box style={{ flexDirection: "column", flexShrink: 0, width: listWidth }}>
+          <FeedTabs store={props.store} active={state.activeFeed} listsVersion={state.listsVersion} onSelect={selectFeed} disabled={composer !== null || helpOpen} statuses={state.feedStatus} width={listWidth} />
+          {filter !== null && <text fg={C.accent} content={`filter /${filter}  · esc clears`} />}
+          <scrollbox ref={listScrollRef} style={{ flexGrow: 1 }}>
+            <PRList rows={rows} selectedIndex={selectedIndex} width={Math.max(1, listWidth - 1)} feed={state.activeFeed} onSelectIndex={composer === null && !helpOpen ? (index) => dispatch({ type: "select_index", index, keys: rows.map((row) => `${row.repo}#${row.number}`) }) : undefined} />
+          </scrollbox>
+        </box>}
+        {!narrow && <box
           style={{
             width: DIVIDER_WIDTH,
             height: dividerHeight,
@@ -465,7 +621,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
               content="│"
             />
           ))}
-        </box>
+        </box>}
         <box style={{ flexGrow: 1 }}>
           {selectedRow ? (
             <PRDetail
@@ -480,7 +636,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
               onSelectThread={setSelectedThreadRootId}
               loading={detailLoading}
               error={detailError}
-              width={detailWidth}
+              width={narrow ? totalWidth : detailWidth}
               scrollRef={detailScrollRef}
             />
           ) : (
@@ -490,6 +646,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
           )}
         </box>
       </box>
+      )}
       {composer !== null && commentTarget !== null && (
         <CommentComposer
           target={commentTarget.label}
@@ -504,7 +661,20 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         notifsOn={state.notifsOn}
         sweeping={state.sweeping}
         error={diffError ?? commentError ?? state.error}
+        feedback={commentSuccess ?? actionMessage}
+        width={totalWidth}
+        rateResetAt={props.client?.rateLimit && autoPollDelayMs(props.client) > 0 ? props.client.rateLimit.resetEpochSec * 1000 : null}
+        narrow={narrow && !narrowDetail}
       />
+      {helpOpen && (
+        <box style={{ position: "absolute", top: 3, left: 2, width: Math.max(20, Math.min(64, totalWidth - 4)), flexDirection: "column", border: true, borderColor: C.accent, paddingLeft: 1, paddingRight: 1, backgroundColor: C.panel }}>
+          <text fg={C.accent} content="HELP · ? closes" />
+          <text content="j/k move · 1-4 feeds · / filter queue" />
+          <text content="enter open detail/browser · r refresh" />
+          <text content="c comment · t reply · ctrl+s review" />
+          <text content="m toggles read/unread (selection is preview-only)" />
+        </box>
+      )}
     </box>
   );
 }

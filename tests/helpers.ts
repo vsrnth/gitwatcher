@@ -52,7 +52,9 @@ export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClie
           })),
         };
       }
-      if (path.endsWith("/reviews")) return [];
+      // Review history is fetched through the paginated endpoint. Match the
+      // resource path regardless of its `per_page`/`page` query string.
+      if (path.includes("/reviews")) return [];
       if (path.includes("/pulls/") && path.includes("/comments")) return [];
       if (path.includes("/comments")) {
         const m = path.match(/\/issues\/(\d+)\//);
