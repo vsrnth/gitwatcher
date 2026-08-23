@@ -19,6 +19,8 @@ export type PullReviewDto = {
   state: string;
 };
 
+const PAGE_SIZE = 100;
+
 type PullDto = {
   user?: { login?: string };
   body: string | null;
@@ -89,20 +91,134 @@ export async function fetchReviewComments(
   }
 }
 
+async function fetchPaginated<T>(client: GitHubClient, path: string): Promise<T[]> {
+  const values: T[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await client.api<T[]>(`${path}?per_page=${PAGE_SIZE}&page=${page}`);
+    values.push(...batch);
+    if (batch.length < PAGE_SIZE) return values;
+  }
+}
+
+type GraphQLReviewThread = {
+  isResolved: boolean;
+  isOutdated: boolean;
+  comments: { nodes: Array<{ databaseId: number | null }> };
+};
+
+type GraphQLReviewThreadsPage = {
+  repository: {
+    pullRequest: {
+      reviewThreads: {
+        nodes: GraphQLReviewThread[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    } | null;
+  } | null;
+};
+
+const REVIEW_THREADS_QUERY = `
+  query ReviewThreads($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+    repository(owner: $owner, name: $name) {
+      pullRequest(number: $number) {
+        reviewThreads(first: 100, after: $cursor) {
+          nodes {
+            isResolved
+            isOutdated
+            comments(first: 100) { nodes { databaseId } }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }
+  }
+`;
+
+function splitRepo(repo: string): { owner: string; name: string } | null {
+  const slash = repo.indexOf("/");
+  if (slash <= 0 || slash === repo.length - 1) return null;
+  return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) };
+}
+
+function applyReviewThreadStatuses(threads: ReviewThread[], nodes: GraphQLReviewThread[]): void {
+  const byCommentId = new Map<number, { isResolved: boolean; isOutdated: boolean }>();
+  for (const node of nodes) {
+    for (const comment of node.comments.nodes) {
+      if (typeof comment.databaseId === "number") {
+        byCommentId.set(comment.databaseId, node);
+      }
+    }
+  }
+  for (const thread of threads) {
+    // The root comment is the authoritative stable join key. Falling back to
+    // a reply keeps partial REST pages useful when an ancestor is missing.
+    const status = byCommentId.get(thread.rootId)
+      ?? thread.comments.map((comment) => byCommentId.get(comment.id)).find(Boolean);
+    if (status) {
+      thread.isResolved = status.isResolved;
+      thread.isOutdated = status.isOutdated;
+    }
+  }
+}
+
+async function enrichReviewThreads(
+  client: GitHubClient,
+  repo: string,
+  number: number,
+  threads: ReviewThread[],
+): Promise<void> {
+  const parts = splitRepo(repo);
+  if (!parts || threads.length === 0) return;
+  const nodes: GraphQLReviewThread[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page: GraphQLReviewThreadsPage = await client.graphql<GraphQLReviewThreadsPage>(REVIEW_THREADS_QUERY, {
+      owner: parts.owner,
+      name: parts.name,
+      number,
+      cursor,
+    });
+    const connection: GraphQLReviewThreadsPage["repository"] extends infer R
+      ? R extends { pullRequest: infer P } ? P extends { reviewThreads: infer C } ? C | null : null : null
+      : null = page.repository?.pullRequest?.reviewThreads ?? null;
+    if (!connection) return;
+    nodes.push(...connection.nodes);
+    if (!connection.pageInfo.hasNextPage) break;
+    if (!connection.pageInfo.endCursor) return;
+    cursor = connection.pageInfo.endCursor;
+  }
+  applyReviewThreadStatuses(threads, nodes);
+}
+
+export function fetchIssueComments(client: GitHubClient, repo: string, number: number): Promise<IssueCommentDto[]> {
+  return fetchPaginated<IssueCommentDto>(client, `/repos/${repo}/issues/${number}/comments`);
+}
+
+export function fetchPullReviews(client: GitHubClient, repo: string, number: number): Promise<PullReviewDto[]> {
+  return fetchPaginated<PullReviewDto>(client, `/repos/${repo}/pulls/${number}/reviews`);
+}
+
 export async function fetchConversation(client: GitHubClient, repo: string, number: number): Promise<Conversation> {
   const [pull, comments, reviews, reviewComments] = await Promise.all([
     client.api<PullDto>(`/repos/${repo}/pulls/${number}`),
-    client.api<IssueCommentDto[]>(`/repos/${repo}/issues/${number}/comments`),
-    client.api<PullReviewDto[]>(`/repos/${repo}/pulls/${number}/reviews`),
+    fetchIssueComments(client, repo, number),
+    fetchPullReviews(client, repo, number),
     fetchReviewComments(client, repo, number),
   ]);
+  const threads = groupReviewThreads(reviewComments);
+  try {
+    await enrichReviewThreads(client, repo, number, threads);
+  } catch {
+    // GraphQL is an optional enrichment. REST conversation data remains usable
+    // for tokens/scopes where the connection is unavailable.
+  }
   return {
     entries: mergeTimeline(
       { author: pull.user?.login ?? "unknown", body: pull.body, createdAt: pull.created_at },
       comments,
       reviews,
     ),
-    reviewThreads: groupReviewThreads(reviewComments),
+    reviewThreads: threads,
     updatedAt: pull.updated_at ?? pull.created_at,
     body: pull.body,
     stack: parsePRStack(pull.stack),

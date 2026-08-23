@@ -135,6 +135,18 @@ describe("GitHubClient.api", () => {
     expect(calls.length).toBe(1);
   });
 
+  test("401 error explains how to repair authentication", async () => {
+    mockFetch(() => jsonResponse(401, { message: "Bad credentials" }));
+    const client = new GitHubClient("expired");
+
+    const err = await client.api("/user").catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(String(err)).toContain("gh auth login");
+    expect(String(err)).toContain("GH_TOKEN/GITHUB_TOKEN");
+    expect(calls.length).toBe(1);
+  });
+
   test("500 twice then 200 succeeds with backoff sleeps 1s then 2s", async () => {
     const sleeps: number[] = [];
     setSleepFnForTests(async (ms) => {
@@ -218,6 +230,29 @@ describe("GitHubClient.api", () => {
     expect(err).toBeInstanceOf(RateLimitError);
     expect(err).toMatchObject({ retryAfterSec: 60 });
     expect(calls.length).toBe(1);
+  });
+});
+
+describe("GitHubClient.graphql", () => {
+  test("posts a typed query to GitHub GraphQL and unwraps data", async () => {
+    mockFetch((_url, init) => {
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({ query: "query Test { viewer { login } }", variables: { n: 1 } });
+      return jsonResponse(200, { data: { viewer: { login: "octocat" } } });
+    });
+    const client = new GitHubClient("tok123");
+
+    await expect(client.graphql<{ viewer: { login: string } }>("query Test { viewer { login } }", { n: 1 }))
+      .resolves.toEqual({ viewer: { login: "octocat" } });
+    expect(calls[0]!.url).toBe("https://api.github.com/graphql");
+    const headers = new Headers(calls[0]!.init?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer tok123");
+    expect(headers.get("Content-Type")).toBe("application/json");
+  });
+
+  test("rejects GraphQL error payloads", async () => {
+    mockFetch(() => jsonResponse(200, { errors: [{ message: "forbidden" }] }));
+    await expect(new GitHubClient("t").graphql("query Test { viewer { login } }")).rejects.toThrow("GraphQL query failed");
   });
 });
 

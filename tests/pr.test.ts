@@ -21,11 +21,11 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-function mockFetch(handler: (url: string) => Response | Promise<Response>) {
+function mockFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     calls.push({ url, init });
-    return await handler(url);
+    return await handler(url, init);
   }) as typeof fetch;
 }
 
@@ -146,6 +146,20 @@ describe("parsePRStack", () => {
 describe("fetchConversation", () => {
   test("issues four parallel requests and assembles Conversation", async () => {
     mockFetch((url) => {
+      if (url.endsWith("/graphql")) {
+        return jsonResponse(200, {
+          data: {
+            repository: {
+              pullRequest: {
+                reviewThreads: {
+                  nodes: [{ isResolved: true, isOutdated: false, comments: { nodes: [{ databaseId: 12 }] } }],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        });
+      }
       if (url.includes("/pulls/42/comments?")) {
         return jsonResponse(200, [
           {
@@ -158,7 +172,7 @@ describe("fetchConversation", () => {
         ]);
       }
       if (url.includes("/pulls/42")) {
-        if (url.endsWith("/reviews")) return jsonResponse(200, [review(5, "APPROVED", { at: "2026-03-02T00:00:00Z", body: "lgtm" })]);
+        if (url.includes("/reviews?")) return jsonResponse(200, [review(5, "APPROVED", { at: "2026-03-02T00:00:00Z", body: "lgtm" })]);
         return jsonResponse(200, {
           number: 42,
           user: { login: "alice" },
@@ -178,16 +192,22 @@ describe("fetchConversation", () => {
 
     const urls = calls.map((c) => c.url).sort();
     expect(urls).toEqual([
-      "https://api.github.com/repos/o/r/issues/42/comments",
+      "https://api.github.com/graphql",
+      "https://api.github.com/repos/o/r/issues/42/comments?per_page=100&page=1",
       "https://api.github.com/repos/o/r/pulls/42",
       "https://api.github.com/repos/o/r/pulls/42/comments?per_page=100&page=1",
-      "https://api.github.com/repos/o/r/pulls/42/reviews",
+      "https://api.github.com/repos/o/r/pulls/42/reviews?per_page=100&page=1",
     ]);
     expect(conversation.updatedAt).toBe("2026-03-03T00:00:00Z");
     expect(conversation.stack).toEqual({ number: 42, size: 3, position: 2, base: { ref: "main" } });
     expect(conversation.entries.map((e) => e.id)).toEqual(["body", "comment:9", "review:5"]);
     expect(conversation.reviewThreads).toHaveLength(1);
-    expect(conversation.reviewThreads[0]).toMatchObject({ path: "src/widget.ts", rootId: 12 });
+    expect(conversation.reviewThreads[0]).toMatchObject({
+      path: "src/widget.ts",
+      rootId: 12,
+      isResolved: true,
+      isOutdated: false,
+    });
     expect(conversation.reviewThreads[0]!.comments[0]!.body).toBe("inline note");
     expect(conversation.entries[0]).toEqual({
       id: "body",
@@ -196,6 +216,93 @@ describe("fetchConversation", () => {
       submittedAt: "2026-03-01T00:00:00Z",
       text: "PR body text",
     });
+  });
+
+  test("continues through full issue-comment and review pages", async () => {
+    const commentsPage = Array.from({ length: 100 }, (_, i) => comment(i + 1, `2026-03-01T00:${String(i).padStart(2, "0")}:00Z`));
+    const reviewsPage = Array.from({ length: 100 }, (_, i) => review(i + 1, "COMMENTED", { at: `2026-03-02T00:${String(i).padStart(2, "0")}:00Z` }));
+    mockFetch((url) => {
+      const page = new URL(url).searchParams.get("page");
+      if (url.endsWith("/pulls/8")) {
+        return jsonResponse(200, { user: { login: "a" }, body: "x", created_at: "2026-04-01T00:00:00Z" });
+      }
+      if (url.includes("/issues/8/comments")) {
+        return page === "1" ? jsonResponse(200, commentsPage) : jsonResponse(200, [comment(101, "2026-03-03T00:00:00Z")]);
+      }
+      if (url.includes("/pulls/8/reviews")) {
+        return page === "1" ? jsonResponse(200, reviewsPage) : jsonResponse(200, [review(101, "APPROVED", { at: "2026-03-03T00:00:00Z" })]);
+      }
+      if (url.endsWith("/graphql")) {
+        return jsonResponse(200, { errors: [{ message: "GraphQL unavailable" }] });
+      }
+      return jsonResponse(200, []);
+    });
+    const client = new GitHubClient("t");
+
+    const conversation = await fetchConversation(client, "o/r", 8);
+
+    expect(conversation.entries.filter((entry) => entry.kind === "comment")).toHaveLength(101);
+    expect(conversation.entries.filter((entry) => entry.kind === "review")).toHaveLength(101);
+    expect(calls.filter(({ url }) => url.includes("/issues/8/comments")).map(({ url }) => url)).toEqual([
+      "https://api.github.com/repos/o/r/issues/8/comments?per_page=100&page=1",
+      "https://api.github.com/repos/o/r/issues/8/comments?per_page=100&page=2",
+    ]);
+    expect(calls.filter(({ url }) => url.includes("/pulls/8/reviews")).map(({ url }) => url)).toEqual([
+      "https://api.github.com/repos/o/r/pulls/8/reviews?per_page=100&page=1",
+      "https://api.github.com/repos/o/r/pulls/8/reviews?per_page=100&page=2",
+    ]);
+  });
+
+  test("paginates GraphQL review threads and joins status by REST root id", async () => {
+    mockFetch((url, init) => {
+      if (url.includes("/pulls/9/comments?")) return jsonResponse(200, [reviewComment(77, "2026-04-01T01:00:00Z")]);
+      if (url.includes("/pulls/9/reviews?")) return jsonResponse(200, []);
+      if (url.endsWith("/pulls/9")) {
+        return jsonResponse(200, { user: { login: "a" }, body: "x", created_at: "2026-04-01T00:00:00Z" });
+      }
+      if (url.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body)) as { variables: { cursor: string | null } };
+        const first = body.variables.cursor === null;
+        return jsonResponse(200, {
+          data: {
+            repository: {
+              pullRequest: {
+                reviewThreads: {
+                  nodes: [{
+                    isResolved: first,
+                    isOutdated: !first,
+                    comments: { nodes: [{ databaseId: first ? 77 : 99 }] },
+                  }],
+                  pageInfo: first
+                    ? { hasNextPage: true, endCursor: "cursor-1" }
+                    : { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+          },
+        });
+      }
+      return jsonResponse(200, []);
+    });
+    const conversation = await fetchConversation(new GitHubClient("t"), "o/r", 9);
+
+    expect(conversation.reviewThreads[0]).toMatchObject({ rootId: 77, isResolved: true, isOutdated: false });
+    expect(calls.filter(({ url }) => url.endsWith("/graphql"))).toHaveLength(2);
+  });
+
+  test("keeps REST review threads when GraphQL enrichment is unavailable", async () => {
+    mockFetch((url) => {
+      if (url.includes("/pulls/10/comments?")) return jsonResponse(200, [reviewComment(88, "2026-04-01T01:00:00Z")]);
+      if (url.endsWith("/pulls/10")) {
+        return jsonResponse(200, { user: { login: "a" }, body: "x", created_at: "2026-04-01T00:00:00Z" });
+      }
+      if (url.endsWith("/graphql")) return jsonResponse(200, { errors: [{ message: "forbidden" }] });
+      return jsonResponse(200, []);
+    });
+    const conversation = await fetchConversation(new GitHubClient("t"), "o/r", 10);
+
+    expect(conversation.reviewThreads).toHaveLength(1);
+    expect(conversation.reviewThreads[0]).toMatchObject({ rootId: 88, isResolved: null, isOutdated: null });
   });
 
   test("missing pull updated_at falls back to created_at", async () => {

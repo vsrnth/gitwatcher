@@ -11,7 +11,14 @@ export class ApiError extends Error {
   status: number;
   path: string;
   constructor(status: number, path: string) {
-    super(`GitHub API ${status} on ${path}`);
+    const guidance = status === 401
+      ? ". Check GH_TOKEN/GITHUB_TOKEN or run `gh auth login`."
+      : status === 404
+        ? ". The resource may be missing or inaccessible to your token."
+        : status === 422
+          ? ". GitHub rejected the request; review the submitted comment or target."
+          : ".";
+    super(`GitHub API ${status} on ${path}${guidance}`);
     this.name = "ApiError";
     this.status = status;
     this.path = path;
@@ -28,6 +35,8 @@ export class RateLimitError extends Error {
 }
 
 export type SleepFn = (ms: number) => Promise<void>;
+
+export type GraphQLVariables = Record<string, unknown>;
 
 const defaultSleep: SleepFn = async (ms) => {
   await Bun.sleep(ms);
@@ -81,6 +90,26 @@ export class GitHubClient {
 
   async api<T>(path: string): Promise<T> {
     return this.#request(path, "application/vnd.github+json", (res) => res.json() as Promise<T>);
+  }
+
+  /** Execute an authenticated GraphQL query against GitHub's API. */
+  async graphql<T>(query: string, variables: GraphQLVariables = {}): Promise<T> {
+    return this.#request(
+      "/graphql",
+      "application/json",
+      async (res) => {
+        const payload = await res.json() as { data?: T; errors?: unknown[] };
+        if (payload.errors?.length || payload.data === undefined) {
+          throw new Error("GitHub GraphQL query failed");
+        }
+        return payload.data;
+      },
+      {
+        method: "POST",
+        body: JSON.stringify({ query, variables }),
+        headers: { "Content-Type": "application/json" },
+      },
+    );
   }
 
   /**
