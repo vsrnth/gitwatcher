@@ -3,6 +3,7 @@ import { CodeRenderable } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { normalizeReviewComment, groupReviewThreads, type PullReviewCommentDto } from "../src/github/reviewThreads";
 import { ReviewThreads } from "../src/ui/ReviewThreads";
+import { MARKDOWN_SYNTAX_STYLE } from "../src/ui/syntaxTheme";
 
 const cleanups: Array<() => void> = [];
 
@@ -138,4 +139,5 @@ test("wraps comment markdown instead of flattening it into the hunk", async () =
     .find((node) => node instanceof CodeRenderable) as CodeRenderable | undefined;
   expect(markdown?.content).toContain("markdown");
   expect(markdown?.wrapMode).toBe("word");
+  expect(markdown?.syntaxStyle).toBe(MARKDOWN_SYNTAX_STYLE);
 });

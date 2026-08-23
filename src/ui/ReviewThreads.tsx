@@ -1,6 +1,7 @@
-import { SyntaxStyle, TextAttributes } from "@opentui/core";
+import { TextAttributes } from "@opentui/core";
 import type { ReviewComment, ReviewThread } from "../github/reviewThreads";
 import { commentTarget, parseCommentDiff } from "../github/reviewThreads";
+import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { C, truncate } from "./theme";
 
 const THREAD_BORDER = "#6f685d";
@@ -9,7 +10,6 @@ const TARGET_BG = "#33452f";
 const TARGET_FG = "#f4f7df";
 const ADDITION_FG = "#7dd3a3";
 const DELETION_FG = "#f28b82";
-const DEFAULT_SYNTAX_STYLE = SyntaxStyle.fromStyles({ default: {} });
 
 function firstTarget(thread: ReviewThread) {
   for (const comment of thread.comments) {
@@ -89,7 +89,7 @@ function DiffHunk(props: { comment: ReviewComment; width: number }) {
 function CommentBody(props: { comment: ReviewComment; width: number }) {
   return (
     <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 4, paddingRight: 1 }}>
-      <markdown content={props.comment.body || "(empty comment)"} syntaxStyle={DEFAULT_SYNTAX_STYLE} />
+      <markdown content={props.comment.body || "(empty comment)"} syntaxStyle={MARKDOWN_SYNTAX_STYLE} />
     </box>
   );
 }

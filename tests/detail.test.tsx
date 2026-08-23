@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { CodeRenderable, ScrollBoxRenderable } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { PRDetail } from "../src/ui/PRDetail";
+import { MARKDOWN_SYNTAX_STYLE } from "../src/ui/syntaxTheme";
 import type { TimelineEntry } from "../src/types";
 
 const cleanups: Array<() => void> = [];
@@ -82,6 +83,34 @@ test("PRDetail configures wrapped markdown within a narrow pane", async () => {
   expect(code!.content).toBe(body);
   expect(code!.wrapMode).toBe("word");
   expect(code!.width).toBeLessThanOrEqual(width - 3);
+  expect(code!.syntaxStyle).toBe(MARKDOWN_SYNTAX_STYLE);
+});
+
+test("PRDetail gives inline and fenced code a shared syntax palette", async () => {
+  const setup = await testRender(
+    <PRDetail
+      {...detailProps()}
+      entries={[{
+        ...ENTRIES[0]!,
+        text: "Use `const answer = 42`:\n\n```typescript\nconst answer: number = 42\n```",
+      }]}
+    />,
+    { width: 100, height: 20 },
+  );
+  cleanups.push(() => setup.renderer.destroy());
+  await setup.flush();
+
+  const codeNodes: CodeRenderable[] = [];
+  const visit = (node: { getChildren?: () => unknown[] }) => {
+    if (node instanceof CodeRenderable) codeNodes.push(node);
+    for (const child of node.getChildren?.() ?? []) visit(child as { getChildren?: () => unknown[] });
+  };
+  visit(setup.renderer.root);
+
+  expect(codeNodes.some((node) => node.filetype === "typescript")).toBe(true);
+  expect(codeNodes.every((node) => node.syntaxStyle === MARKDOWN_SYNTAX_STYLE)).toBe(true);
+  expect(MARKDOWN_SYNTAX_STYLE.getStyle("keyword")?.bold).toBe(true);
+  expect(MARKDOWN_SYNTAX_STYLE.getStyle("markup.raw")?.bg).toBeDefined();
 });
 
 test("PRDetail configures link decoration and links the subject header", async () => {

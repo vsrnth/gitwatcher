@@ -1,4 +1,4 @@
-import { CodeRenderable, RGBA, SyntaxStyle, TextAttributes } from "@opentui/core";
+import { CodeRenderable, RGBA, TextAttributes } from "@opentui/core";
 import type { MarkdownOptions } from "@opentui/core";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { RefObject } from "react";
@@ -7,9 +7,8 @@ import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 import { styleLinkedChunks } from "./markdownLinks";
 import { ReviewThreads } from "./ReviewThreads";
+import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
 import { C, truncate } from "./theme";
-
-const DEFAULT_SYNTAX_STYLE = SyntaxStyle.fromStyles({ default: {} });
 
 const KIND_FG: Record<TimelineEntryKind, string> = {
   body: C.blue,
@@ -96,7 +95,7 @@ export function PRDetail(props: {
         </box>
         {body.trim().length > 0 && (
           <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 2, paddingRight: 1 }}>
-            <markdown content={body} syntaxStyle={DEFAULT_SYNTAX_STYLE} renderNode={wrapMarkdownNode} />
+            <markdown content={body} syntaxStyle={MARKDOWN_SYNTAX_STYLE} renderNode={wrapMarkdownNode} />
           </box>
         )}
       </box>
