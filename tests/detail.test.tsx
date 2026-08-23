@@ -146,9 +146,9 @@ test("PRDetail renders header line and separators with authors and kinds", async
   expect(frame).toContain("#42");
   expect(frame).toContain("o/r");
   expect(frame).toContain("Fix the widget thing");
-  expect(frame).toContain("── alice · body · 2026-01-01T00:00:00Z");
-  expect(frame).toContain("── unknown · comment · 2026-01-02T00:00:00Z");
-  expect(frame).toContain("── carol · review (APPROVED) · 2026-01-03T00:00:00Z");
+  expect(frame).toContain("── alice · body ·");
+  expect(frame).toContain("── unknown · comment ·");
+  expect(frame).toContain("── carol · review (APPROVED) ·");
 });
 
 test("PRDetail keeps the vertical scrollbar beside the viewport", async () => {
@@ -197,7 +197,7 @@ test("PRDetail keeps status-only reviews to one compact row", async () => {
   const eventLines = frame.split("\n").filter((line) => line.includes("dana"));
 
   expect(eventLines).toHaveLength(1);
-  expect(eventLines[0]).toContain("dana · review (CHANGES REQUESTED) · 2026-01-04T00:00:00Z");
+  expect(eventLines[0]).toContain("dana · review (CHANGES REQUESTED) ·");
   expect(frame).not.toContain("[CHANGES_REQUESTED]");
 });
 
@@ -229,6 +229,37 @@ test("PRDetail review headers cannot retain a text-selection caret", async () =>
   expect(reviewHeader).toHaveLength(4);
   expect(reviewHeader.every((node) => node.selectable === false)).toBe(true);
   expect(reviewHeader.every((node) => node.bg.a === 1)).toBe(true);
+});
+
+test("PRDetail paints empty sections over stale terminal cells", async () => {
+  const setup = await renderDetailNode(<PRDetail {...detailProps()} entries={[]} />);
+  const frame = await setup.waitForFrame((current) => current.includes("No activity yet"));
+
+  expect(frame).toContain("DESCRIPTION");
+  expect(frame).toContain("No description");
+  expect(frame).toContain("REVIEW THREADS");
+  expect(frame).toContain("No inline review threads");
+  expect(frame).toContain("ACTIVITY");
+  expect(frame).toContain("No activity yet");
+  expect(frame).not.toContain("DNoCdescription");
+  expect(frame).not.toContain("ANoIactivity yet");
+
+  const staticNodes: TextRenderable[] = [];
+  const visit = (node: { getChildren?: () => unknown[] }) => {
+    if (node instanceof TextRenderable && [
+      "DESCRIPTION",
+      "No description",
+      "REVIEW THREADS",
+      "No inline review threads",
+      "ACTIVITY",
+      "No activity yet",
+    ].includes(node.plainText)) staticNodes.push(node);
+    for (const child of node.getChildren?.() ?? []) visit(child as { getChildren?: () => unknown[] });
+  };
+  visit(setup.renderer.root);
+
+  expect(staticNodes).toHaveLength(6);
+  expect(staticNodes.every((node) => node.selectable === false && node.bg.a === 1)).toBe(true);
 });
 
 test("PRDetail shows loading line while loading", async () => {

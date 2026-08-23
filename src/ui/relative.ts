@@ -1,3 +1,5 @@
+import { localTime } from "./theme";
+
 // Relative age of an ISO timestamp against a reference clock.
 // "<1m" under a minute; whole minutes/hours/days; capped at "30d+"; unparsable input -> "?".
 export function relTime(iso: string, nowMs: number): string {
@@ -12,4 +14,9 @@ export function relTime(iso: string, nowMs: number): string {
   const days = Math.floor(diff / 86_400_000);
   if (days > 30) return "30d+";
   return `${days}d`;
+}
+
+export function timeLabel(iso: string, nowMs: number): string {
+  const relative = relTime(iso, nowMs);
+  return relative === "?" ? localTime(iso) : `${relative} ago · ${localTime(iso)}`;
 }

@@ -7,7 +7,10 @@ import type { ReviewThread } from "../github/reviewThreads";
 import { renderLinkedMarkdownNode } from "./markdownLinks";
 import { ReviewThreads } from "./ReviewThreads";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
-import { C, truncate } from "./theme";
+import { fitCell } from "./primitives";
+import { C, displayWidth, truncate } from "./theme";
+import { timeLabel } from "./relative";
+import { useNow } from "./useNow";
 
 const KIND_FG: Record<TimelineEntryKind, string> = {
   body: C.blue,
@@ -36,10 +39,11 @@ function reviewPresentation(entry: TimelineEntry): ReviewPresentation | null {
   };
 }
 
-function entryHeader(entry: TimelineEntry, review: ReviewPresentation | null): string {
+function entryHeader(entry: TimelineEntry, review: ReviewPresentation | null, now: number): string {
   const who = entry.author || (entry.kind === "body" ? "OP" : "unknown");
   const kind = review === null ? entry.kind : `review (${review.state})`;
-  return `${who} · ${kind} · ${entry.submittedAt}`;
+  const timestamp = entry.submittedAt ? timeLabel(entry.submittedAt, now) : "unknown time";
+  return `${who} · ${kind} · ${timestamp}`;
 }
 
 export function PRDetail(props: {
@@ -57,6 +61,7 @@ export function PRDetail(props: {
   width: number;
   scrollRef?: RefObject<ScrollBoxRenderable | null>;
 }) {
+  const now = useNow();
   const stack = parsePRStack(props.stack);
   // OpenTUI's scrollbox reserves one column beside its viewport for the
   // vertical scrollbar, whether or not the bar is currently visible.
@@ -67,9 +72,9 @@ export function PRDetail(props: {
   const renderEntry = (entry: TimelineEntry) => {
     const review = reviewPresentation(entry);
     const body = review?.body ?? entry.text;
-    const mid = ` ${entryHeader(entry, review)} `;
+    const mid = ` ${entryHeader(entry, review, now)} `;
     const midWidth = Math.max(0, contentWidth - 7);
-    const shown = truncate(mid, midWidth).padEnd(midWidth);
+    const shown = fitCell(truncate(mid, midWidth), midWidth);
     return (
       <box key={entry.id} style={{ flexDirection: "column", flexShrink: 0 }}>
         <box style={{ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: C.bg }}>
@@ -87,22 +92,24 @@ export function PRDetail(props: {
     );
   };
   return (
-    <scrollbox ref={props.scrollRef} style={{ flexGrow: 1 }}>
-      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-        <text attributes={1} content={truncate(props.title, Math.max(0, contentWidth - 2))} />
+    <scrollbox ref={props.scrollRef} style={{ flexGrow: 1, backgroundColor: C.bg }}>
+      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} attributes={TextAttributes.BOLD} content={truncate(props.title, Math.max(0, contentWidth - 2))} />
       </box>
-      <box style={{ height: 1, flexShrink: 0, flexDirection: "row", paddingLeft: 1 }}>
-        <text fg={C.blue} attributes={TextAttributes.BOLD | TextAttributes.UNDERLINE}>
+      <box style={{ height: 1, flexShrink: 0, flexDirection: "row", paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} fg={C.blue} attributes={TextAttributes.BOLD | TextAttributes.UNDERLINE}>
           <span link={{ url: props.htmlUrl }}>{`#${props.number}`}</span>
         </text>
-        <text content=" " />
-        <text fg={C.blue} attributes={TextAttributes.UNDERLINE}>
-          <span link={{ url: props.htmlUrl }}>{props.repo}</span>
+        <text selectable={false} bg={C.bg} content=" " />
+        <text selectable={false} bg={C.bg} fg={C.blue} attributes={TextAttributes.UNDERLINE}>
+          <span link={{ url: props.htmlUrl }}>{truncate(props.repo, Math.max(1, contentWidth - displayWidth(`#${props.number}`) - 3))}</span>
         </text>
       </box>
       {stack !== null && (
-        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
           <text
+            selectable={false}
+            bg={C.bg}
             fg={C.accent}
             content={truncate(
               `⛓ stack #${stack.number} · layer ${stack.position}/${stack.size} · base ${stack.base.ref}`,
@@ -112,30 +119,34 @@ export function PRDetail(props: {
         </box>
       )}
       {props.error !== null && (
-        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-          <text fg={C.red} content={props.error} />
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+          <text selectable={false} bg={C.bg} fg={C.red} content={truncate(props.error, Math.max(0, contentWidth - 2))} />
         </box>
       )}
       {props.loading && (
-        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-          <text fg={C.dimmer} content="loading conversation…" />
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+          <text selectable={false} bg={C.bg} fg={C.dimmer} content="loading conversation…" />
         </box>
       )}
-      {bodyEntries.map(renderEntry)}
-      {reviewThreads.length > 0 && (
-        <ReviewThreads
-          threads={reviewThreads}
-          width={contentWidth}
-          selectedRootId={props.selectedThreadRootId}
-          onSelectThread={(thread) => props.onSelectThread?.(thread.rootId)}
-        />
-      )}
-      {reviewThreads.length > 0 && activityEntries.length > 0 && (
-        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, paddingTop: 1 }}>
-          <text fg={C.accent} attributes={TextAttributes.BOLD} content="ACTIVITY" />
-        </box>
-      )}
-      {activityEntries.map(renderEntry)}
+      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} fg={C.accent} attributes={TextAttributes.BOLD} content="DESCRIPTION" />
+      </box>
+      {bodyEntries.length > 0 && bodyEntries.some((entry) => entry.text.trim().length > 0)
+        ? bodyEntries.map(renderEntry)
+        : <box style={{ height: 1, flexShrink: 0, paddingLeft: 2, backgroundColor: C.bg }}><text selectable={false} bg={C.bg} fg={C.dimmer} content="No description" /></box>}
+      <ReviewThreads
+        key={`${props.repo}#${props.number}`}
+        threads={reviewThreads}
+        width={contentWidth}
+        selectedRootId={props.selectedThreadRootId}
+        onSelectThread={(thread) => props.onSelectThread?.(thread.rootId)}
+      />
+      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} fg={C.accent} attributes={TextAttributes.BOLD} content="ACTIVITY" />
+      </box>
+      {activityEntries.length > 0
+        ? activityEntries.map(renderEntry)
+        : <box style={{ height: 1, flexShrink: 0, paddingLeft: 2, backgroundColor: C.bg }}><text selectable={false} bg={C.bg} fg={C.dimmer} content="No activity yet" /></box>}
     </scrollbox>
   );
 }

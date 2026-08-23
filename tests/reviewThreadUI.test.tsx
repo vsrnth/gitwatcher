@@ -125,6 +125,25 @@ test("shows a safe fallback when a comment has no usable diff hunk", async () =>
   expect(frame.split("\n").some((line) => line.length > 40)).toBe(false);
 });
 
+test("collapses long conversations by default and expands them on click", async () => {
+  const threads = groupReviewThreads([
+    dto(1),
+    dto(2, { in_reply_to_id: 1, body: "reply two" }),
+    dto(3, { in_reply_to_id: 1, body: "reply three" }),
+    dto(4, { in_reply_to_id: 1, body: "reply four" }),
+  ]);
+  const setup = await testRender(<ReviewThreads threads={threads} width={80} />, { width: 80, height: 30 });
+  cleanups.push(() => setup.renderer.destroy());
+
+  const collapsed = await setup.waitForFrame((value) => value.includes("4 comments · click to expand"));
+  expect(collapsed).not.toContain("reply four");
+
+  await setup.mockMouse.click(4, 2);
+  const expanded = await setup.waitForFrame((value) => value.includes("▾ src/widget.ts"));
+  expect(expanded).not.toContain("click to expand");
+  expect(expanded).toContain("Jan 4, 2026");
+});
+
 test("wraps comment markdown instead of flattening it into the hunk", async () => {
   const comments = [normalizeReviewComment(dto(1, { body: "A long comment with **markdown** that should remain in the comment body." }))];
   const setup = await testRender(<ReviewThreads threads={groupReviewThreads(comments)} width={40} />, { width: 40, height: 30 });

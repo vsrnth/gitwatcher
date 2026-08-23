@@ -1,9 +1,12 @@
 import { TextAttributes } from "@opentui/core";
 import type { ReviewComment, ReviewThread } from "../github/reviewThreads";
-import { commentTarget, parseCommentDiff } from "../github/reviewThreads";
+import { commentTarget, parseCommentDiff, parseDiffHunk } from "../github/reviewThreads";
 import { renderLinkedMarkdownNode } from "./markdownLinks";
 import { MARKDOWN_SYNTAX_STYLE } from "./syntaxTheme";
-import { C, truncate } from "./theme";
+import { C, displayWidth, truncate } from "./theme";
+import { timeLabel } from "./relative";
+import { useNow } from "./useNow";
+import { useState } from "react";
 
 const THREAD_BORDER = "#6f685d";
 const CODE_CONTEXT = "#8c867b";
@@ -39,15 +42,15 @@ function lineText(
   const oldColumn = oldLine === null ? " ".repeat(lineNumberWidth) : String(oldLine).padStart(lineNumberWidth, " ");
   const newColumn = newLine === null ? " ".repeat(lineNumberWidth) : String(newLine).padStart(lineNumberWidth, " ");
   const prefix = `${oldColumn} ${newColumn} ${marker} `;
-  return `${prefix}${truncate(text, Math.max(1, width - prefix.length))}`;
+  return `${prefix}${truncate(text, Math.max(1, width - displayWidth(prefix)))}`;
 }
 
 function DiffHunk(props: { comment: ReviewComment; width: number }) {
   const parsed = parseCommentDiff(props.comment);
   if (!parsed.valid) {
     return (
-      <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1 }}>
-        <text fg={C.dimmer} content="context unavailable" />
+      <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} fg={C.dimmer} content="context unavailable" />
       </box>
     );
   }
@@ -59,8 +62,8 @@ function DiffHunk(props: { comment: ReviewComment; width: number }) {
   const lineNumberWidth = Math.max(1, String(maxLine).length);
   const codeWidth = Math.max(1, props.width - 3);
   return (
-    <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1 }}>
-      <text fg={C.dimmer} content={truncate(parsed.header ?? "", codeWidth)} />
+    <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+      <text selectable={false} bg={C.bg} fg={C.dimmer} content={truncate(parsed.header ?? "", codeWidth)} />
       {parsed.rows.map((row, index) => {
         const fg = row.target
           ? TARGET_FG
@@ -73,7 +76,7 @@ function DiffHunk(props: { comment: ReviewComment; width: number }) {
                 : C.dimmer;
         const marker = row.target ? "▶" : row.marker || " ";
         return (
-          <box key={`${index}-${row.oldLine ?? ""}-${row.newLine ?? ""}`} style={{ height: 1, flexShrink: 0 }}>
+          <box key={`${index}-${row.oldLine ?? ""}-${row.newLine ?? ""}`} style={{ height: 1, flexShrink: 0, backgroundColor: C.bg }}>
             <text
               fg={fg}
               bg={row.target ? TARGET_BG : undefined}
@@ -104,65 +107,87 @@ function Thread(props: {
   width: number;
   index: number;
   selected: boolean;
+  collapsed: boolean;
+  onToggle?: () => void;
+  now: number;
   onSelect?: (thread: ReviewThread) => void;
 }) {
   const root = props.thread.comments.find((comment) => comment.id === props.thread.rootId)
     ?? props.thread.comments[0];
-  const hunkComment = root ?? props.thread.comments[0];
+  const hunkComment = [
+    root,
+    ...props.thread.comments.filter((comment) => comment !== root),
+  ].find((comment) => comment && parseCommentDiff(comment).valid)
+    ?? (props.thread.diffHunk !== null && root
+      ? { ...root, diffHunk: props.thread.diffHunk }
+      : root ?? props.thread.comments[0]);
   const path = props.thread.path ?? "(file comment)";
   const threadWidth = Math.max(1, props.width - 2);
   const status = props.thread.isOutdated === true
     ? "Outdated"
     : props.thread.isResolved === true
       ? "Resolved"
-      : null;
+      : "status unavailable";
+  const longThread = props.thread.comments.length > 3;
+  const affordance = longThread ? (props.collapsed ? "▸ " : "▾ ") : props.selected ? "▸ " : "◆ ";
   return (
     <box
+      id={`thread:${props.thread.rootId}`}
       key={`${props.thread.rootId}-${props.index}`}
       style={{
         flexDirection: "column",
         flexShrink: 0,
         paddingTop: 1,
         paddingBottom: 1,
-        backgroundColor: props.selected ? C.selBg : undefined,
+        backgroundColor: props.selected ? C.selBg : C.bg,
       }}
-      onMouseDown={() => props.onSelect?.(props.thread)}
+      onMouseDown={() => {
+        props.onSelect?.(props.thread);
+        if (longThread) props.onToggle?.();
+      }}
     >
-      <box style={{ height: 1, flexShrink: 0, flexDirection: "row" }}>
-        <text fg={props.selected ? C.accent : C.dimmer} content={props.selected ? "▸ " : "◆ "} />
+      <box style={{ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: props.selected ? C.selBg : C.bg }}>
+        <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={props.selected ? C.accent : C.dimmer} content={affordance} />
         <text
+          selectable={false}
+          bg={props.selected ? C.selBg : C.bg}
           fg={C.blue}
           attributes={TextAttributes.BOLD}
-          content={truncate(path, Math.max(1, threadWidth - 2 - (status ? status.length + 3 : 0)))}
+          content={truncate(path, Math.max(1, threadWidth - 2 - displayWidth(status) - 3))}
         />
-        {status !== null && <text fg={C.dim} content={` [${status}]`} />}
+        <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={props.thread.orphaned ? C.red : C.dim} content={` [${props.thread.orphaned ? "root unavailable" : status}]`} />
       </box>
-      <box style={{ height: 1, flexShrink: 0, paddingLeft: 2 }}>
-        <text fg={C.dim} content={truncate(targetLabel(props.thread), Math.max(1, threadWidth - 2))} />
+      <box style={{ height: 1, flexShrink: 0, paddingLeft: 2, backgroundColor: props.selected ? C.selBg : C.bg }}>
+        <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={C.dim} content={truncate(targetLabel(props.thread), Math.max(1, threadWidth - 2))} />
       </box>
-      {hunkComment && <DiffHunk comment={hunkComment} width={threadWidth} />}
-      {!hunkComment && (
-        <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1 }}>
-          <text fg={C.dimmer} content="context unavailable" />
+      {longThread && props.collapsed && (
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 2, backgroundColor: props.selected ? C.selBg : C.bg }}>
+          <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={C.dimmer} content={`${props.thread.comments.length} comments · click to expand`} />
         </box>
       )}
-      <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1 }}>
+      {!props.collapsed && hunkComment && <DiffHunk comment={hunkComment} width={threadWidth} />}
+      {!props.collapsed && !hunkComment && (
+        <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1, backgroundColor: props.selected ? C.selBg : C.bg }}>
+          <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={C.dimmer} content="context unavailable" />
+        </box>
+      )}
+      {!props.collapsed && <box style={{ flexDirection: "column", flexShrink: 0, paddingLeft: 1, backgroundColor: props.selected ? C.selBg : C.bg }}>
         {props.thread.comments.map((comment, commentIndex) => {
           const isRoot = comment.id === props.thread.rootId || (commentIndex === 0 && !comment.inReplyToId);
           const branch = isRoot ? "◆" : "└─";
           const author = comment.author || "unknown";
-          const meta = `${author} · ${comment.createdAt || "unknown time"}`;
+          const meta = `${author} · ${comment.createdAt ? timeLabel(comment.createdAt, props.now) : "unknown time"}`;
           return (
-            <box key={comment.id} style={{ flexDirection: "column", flexShrink: 0, paddingTop: commentIndex ? 1 : 0 }}>
-              <box style={{ height: 1, flexShrink: 0, flexDirection: "row" }}>
-                <text fg={isRoot ? C.green : THREAD_BORDER} content={`${isRoot ? "" : "│ "}${branch} `} />
-                <text fg={C.count} attributes={TextAttributes.BOLD} content={truncate(meta, Math.max(1, threadWidth - 5))} />
+              <box key={comment.id} style={{ flexDirection: "column", flexShrink: 0, paddingTop: commentIndex ? 1 : 0, backgroundColor: props.selected ? C.selBg : C.bg }}>
+              <box style={{ height: 1, flexShrink: 0, flexDirection: "row", backgroundColor: props.selected ? C.selBg : C.bg }}>
+                <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={isRoot ? C.green : THREAD_BORDER} content={`${isRoot ? "" : "│ "}${branch} `} />
+                <text selectable={false} bg={props.selected ? C.selBg : C.bg} fg={C.count} attributes={TextAttributes.BOLD} content={truncate(meta, Math.max(1, threadWidth - 5))} />
               </box>
               <CommentBody comment={comment} width={Math.max(1, threadWidth - (isRoot ? 2 : 5))} />
             </box>
           );
         })}
-      </box>
+      </box>}
     </box>
   );
 }
@@ -175,14 +200,19 @@ export function ReviewThreads(props: {
   onSelectThread?: (thread: ReviewThread) => void;
 }) {
   const width = Math.max(1, props.width ?? 80);
+  const now = useNow();
+  // Long conversations are collapsed by default even when they arrive after
+  // the component's first render. Track only explicit expansions so async
+  // detail loading cannot accidentally render every reply at once.
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   return (
-    <box style={{ flexDirection: "column", flexShrink: 0 }}>
-      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-        <text fg={C.accent} attributes={TextAttributes.BOLD} content="REVIEW THREADS" />
+    <box style={{ flexDirection: "column", flexShrink: 0, backgroundColor: C.bg }}>
+      <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+        <text selectable={false} bg={C.bg} fg={C.accent} attributes={TextAttributes.BOLD} content="REVIEW THREADS" />
       </box>
       {props.threads.length === 0 ? (
-        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1 }}>
-          <text fg={C.dimmer} content="No inline review threads" />
+        <box style={{ height: 1, flexShrink: 0, paddingLeft: 1, backgroundColor: C.bg }}>
+          <text selectable={false} bg={C.bg} fg={C.dimmer} content="No inline review threads" />
         </box>
       ) : (
         props.threads.map((thread, index) => (
@@ -192,6 +222,14 @@ export function ReviewThreads(props: {
             width={width}
             index={index}
             selected={props.selectedRootId === thread.rootId}
+            collapsed={thread.comments.length > 3 && !expanded.has(thread.rootId)}
+            now={now}
+            onToggle={() => setExpanded((current) => {
+              const next = new Set(current);
+              if (next.has(thread.rootId)) next.delete(thread.rootId);
+              else next.add(thread.rootId);
+              return next;
+            })}
             onSelect={props.onSelectThread}
           />
         ))
