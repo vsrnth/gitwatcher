@@ -98,6 +98,10 @@ describe("Store ordering and unread", () => {
     expect(rows.find((r) => r.number === 1)!.unread).toBe(false);
     expect(s.unreadCount("review_requested")).toBe(1);
 
+    s.markUnread("a/b", 1);
+    expect(s.feedPRs("review_requested").find((r) => r.number === 1)!.unread).toBe(true);
+    s.markSeen("a/b", 1);
+
     // newer updated_at re-flags unread
     s.replaceFeed("review_requested", [pr("a/b", 1, "2026-01-04T00:00:00Z"), pr("a/b", 2, "2026-01-03T00:00:00Z")]);
     expect(s.feedPRs("review_requested").find((r) => r.number === 1)!.unread).toBe(true);
@@ -263,6 +267,18 @@ test("timeline format upgrade invalidates cached conversations once", () => {
 });
 
 describe("Store reopen persistence", () => {
+  test("reports the oldest timestamp from the last complete queue refresh", () => {
+    const s = Store.open(dbPath);
+    expect(s.lastCompletePollAt()).toBeNull();
+    s.setMeta("poll:review_requested:at", "1000");
+    s.setMeta("poll:mentions:at", "2000");
+    s.setMeta("poll:mine:at", "3000");
+    expect(s.lastCompletePollAt()).toBeNull();
+    s.setMeta("poll:involves:at", "4000");
+    expect(s.lastCompletePollAt()).toBe(1000);
+    s.close();
+  });
+
   test("data survives close/open", () => {
     let s = Store.open(dbPath);
     s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);

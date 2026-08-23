@@ -2,7 +2,7 @@ import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
-import type { Feed, FeedDelta, PRLabel, PRRow, PRSummary, TimelineEntry } from "../types";
+import { FEEDS, type Feed, type FeedDelta, type PRLabel, type PRRow, type PRSummary, type TimelineEntry } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 
@@ -76,6 +76,7 @@ export class Store {
       WHERE f.feed = ? AND (p.seen_at IS NULL OR p.updated_at > p.seen_at)
     `);
     this.markSeenStmt = db.query("UPDATE prs SET seen_at = updated_at WHERE repo = ? AND number = ?");
+    this.markUnreadStmt = db.query("UPDATE prs SET seen_at = NULL WHERE repo = ? AND number = ?");
     this.prTimestamps = db.query("SELECT updated_at, detail_updated_at FROM prs WHERE repo = ? AND number = ?");
     this.timelineEntries = db.query(
       "SELECT id, kind, author, submitted_at, text FROM timeline_entries WHERE repo = ? AND number = ? ORDER BY submitted_at ASC",
@@ -100,6 +101,7 @@ export class Store {
   private readonly prFeeds: Statement<{ feed: string }, [string, number]>;
   private readonly unreadCountStmt: Statement<{ n: number }, [string]>;
   private readonly markSeenStmt: Statement;
+  private readonly markUnreadStmt: Statement;
   private readonly prTimestamps: Statement<Pick<PrRecord, "updated_at" | "detail_updated_at">, [string, number]>;
   private readonly timelineEntries: Statement<TimelineRecord, [string, number]>;
   private readonly insertTimelineEntry: Statement;
@@ -225,13 +227,18 @@ export class Store {
     this.markSeenStmt.run(repo, number);
   }
 
-  cachedTimeline(repo: string, number: number): {
+  markUnread(repo: string, number: number): void {
+    this.markUnreadStmt.run(repo, number);
+  }
+
+  cachedTimeline(repo: string, number: number, includeStale = false): {
     entries: TimelineEntry[];
     reviewThreads: ReviewThread[];
     fresh: boolean;
   } {
     const row = this.prTimestamps.get(repo, number);
-    if (!row || row.detail_updated_at === null || row.updated_at > row.detail_updated_at) {
+    const fresh = row !== null && row.detail_updated_at !== null && row.updated_at <= row.detail_updated_at;
+    if (!row || row.detail_updated_at === null || (!fresh && !includeStale)) {
       return { entries: [], reviewThreads: [], fresh: false };
     }
     const entries: TimelineEntry[] = this.timelineEntries.all(repo, number).map((e) => ({
@@ -241,7 +248,7 @@ export class Store {
       submittedAt: e.submitted_at,
       text: e.text,
     }));
-    return { entries, reviewThreads: this.cachedReviewThreads(repo, number), fresh: true };
+    return { entries, reviewThreads: this.cachedReviewThreads(repo, number), fresh };
   }
 
   cachedStack(repo: string, number: number): PRStack | null {
@@ -331,5 +338,12 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     this.setMetaStmt.run(key, value);
+  }
+
+  /** Most recent point at which every queue had completed successfully. */
+  lastCompletePollAt(): number | null {
+    const timestamps = FEEDS.map((feed) => Number(this.getMeta(`poll:${feed}:at`)));
+    if (timestamps.some((value) => !Number.isFinite(value) || value <= 0)) return null;
+    return Math.min(...timestamps);
   }
 }
