@@ -607,6 +607,8 @@ features.
 
 - [x] Validate GitHub's native Pull payload `stack` metadata and show its layer/base summary in
   detail views, with cache persistence and malformed-data suppression.
+- [x] Show compact `⛓position/size` badges in PR rows and refresh stack metadata once for
+  conversations cached before stack support, while caching known non-stack results.
 
 ## Working convention
 
