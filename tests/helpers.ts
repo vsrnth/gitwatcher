@@ -20,6 +20,7 @@ export function pr(over: Partial<PRSummary>): PRSummary {
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: "2026-01-01T00:00:00Z",
     ...over,
+    labels: over.labels ?? [],
   };
 }
 
@@ -47,6 +48,7 @@ export function fakeGitHubClient(rows: PRSummary[], stack?: unknown): GitHubClie
             updated_at: r.updatedAt,
             repository_url: `https://api.github.com/repos/${r.repo}`,
             pull_request: {},
+            labels: r.labels,
           })),
         };
       }

@@ -1,6 +1,6 @@
 import type { GitHubClient } from "./client";
 import type { GitWatcherConfig } from "../config";
-import type { Feed, PRSummary } from "../types";
+import type { Feed, PRLabel, PRSummary } from "../types";
 
 const PER_PAGE = 50;
 const MAX_PAGES = 2;
@@ -41,6 +41,7 @@ type SearchItem = {
   updated_at: string;
   repository_url: string;
   pull_request?: unknown;
+  labels?: unknown;
 };
 
 type AccessibleRepo = { full_name?: string };
@@ -66,6 +67,17 @@ function chunks<T>(values: T[], size: number): T[][] {
   return result;
 }
 
+/** Parse the loose label objects returned by GitHub's issue search endpoint. */
+export function parsePRLabels(input: unknown): PRLabel[] {
+  if (!Array.isArray(input)) return [];
+  return input.flatMap((value): PRLabel[] => {
+    if (!value || typeof value !== "object") return [];
+    const label = value as { name?: unknown; color?: unknown };
+    if (typeof label.name !== "string" || typeof label.color !== "string") return [];
+    return [{ name: label.name, color: label.color }];
+  });
+}
+
 function toSummary(it: SearchItem): PRSummary | null {
   if (!it.pull_request) return null; // defensive: search can surface non-PR issues
   return {
@@ -77,6 +89,7 @@ function toSummary(it: SearchItem): PRSummary | null {
     htmlUrl: it.html_url,
     createdAt: it.created_at,
     updatedAt: it.updated_at,
+    labels: parsePRLabels(it.labels),
   };
 }
 

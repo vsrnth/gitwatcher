@@ -31,6 +31,7 @@ function pr(repo: string, number: number, updatedAt: string, extra: Partial<PRSu
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt,
     ...extra,
+    labels: extra.labels ?? [],
   };
 }
 
@@ -105,6 +106,18 @@ describe("Store ordering and unread", () => {
 });
 
 describe("Store.replaceFeed preservation", () => {
+  test("persists labels and returns them on feed rows", () => {
+    let s = Store.open(dbPath);
+    const labels = [{ name: "bug", color: "b60205" }, { name: "urgent", color: "d93f0b" }];
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z", { labels })]);
+    expect(s.feedPRs("mine")[0]!.labels).toEqual(labels);
+    s.close();
+
+    s = Store.open(dbPath);
+    expect(s.feedPRs("mine")[0]!.labels).toEqual(labels);
+    s.close();
+  });
+
   test("keeps body, seen_at, detail_updated_at on update", () => {
     const s = Store.open(dbPath);
     s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
@@ -262,6 +275,20 @@ describe("Store reopen persistence", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].unread).toBe(false);
     expect(s.getMeta("last_poll")).toBe("2026-01-01T00:00:00Z");
+    s.close();
+  });
+
+  test("adds label storage to an existing schema-v1 database", () => {
+    let s = Store.open(dbPath);
+    s.replaceFeed("mine", [pr("a/b", 1, "2026-01-01T00:00:00Z")]);
+    s.close();
+
+    const legacy = new Database(dbPath);
+    legacy.run("ALTER TABLE prs DROP COLUMN labels_json");
+    legacy.close();
+
+    s = Store.open(dbPath);
+    expect(s.feedPRs("mine")[0]!.labels).toEqual([]);
     s.close();
   });
 });

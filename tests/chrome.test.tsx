@@ -137,6 +137,24 @@ test("PRList makes native stack membership visible on the row", async () => {
   expect(standaloneLine).not.toContain("⛓");
 });
 
+test("PRList shows colored labels and truncates them to row width", async () => {
+  const store = tmpStore();
+  cleanups.push(() => store.close());
+  seedRows(store, "mine", [pr({
+    number: 44,
+    title: "Labelled change",
+    labels: [{ name: "bug", color: "b60205" }, { name: "very-long-label-name", color: "0e8a16" }],
+  })]);
+
+  const frame = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={80} feed="mine" />, 3);
+  expect(frame).toContain("[bug]");
+  expect(frame).toContain("[very-long-label-name]");
+
+  const narrow = await render(<PRList rows={store.feedPRs("mine")} selectedIndex={0} width={50} feed="mine" />, 3);
+  expect(narrow).toContain("[bug]");
+  expect(narrow).toContain("…");
+});
+
 test("PRList shows a concise empty hint for each feed", async () => {
   const hints: Record<Feed, string> = {
     review_requested: "nothing needs review",

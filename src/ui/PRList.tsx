@@ -1,6 +1,6 @@
 import { TextAttributes } from "@opentui/core";
 import { useState } from "react";
-import type { Feed, PRRow } from "../types";
+import type { Feed, PRLabel, PRRow } from "../types";
 import { relTime } from "./relative";
 import { useNow } from "./useNow";
 import { fitCell } from "./primitives";
@@ -14,6 +14,46 @@ function repoColor(repo: string): string {
   let hash = 0;
   for (const char of repo) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return [C.repoBlue, C.repoGreen, C.repoPink, C.repoGold][hash % 4]!;
+}
+
+function labelBackground(color: string): string {
+  const normalized = color.startsWith("#") ? color : `#${color}`;
+  return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized : C.panel;
+}
+
+function labelForeground(background: string): string {
+  if (background === C.panel) return C.fg;
+  const value = Number.parseInt(background.slice(1), 16);
+  const red = (value >> 16) & 0xff;
+  const green = (value >> 8) & 0xff;
+  const blue = value & 0xff;
+  return red * 299 + green * 587 + blue * 114 >= 150000 ? "#111018" : "#ffffff";
+}
+
+type LabelBadge = PRLabel & { width: number };
+
+function labelBadges(labels: PRLabel[], width: number): LabelBadge[] {
+  if (width <= 0) return [];
+  const result: LabelBadge[] = [];
+  let used = 0;
+  for (const label of labels) {
+    const separator = result.length ? 1 : 0;
+    const fullWidth = label.name.length + 2 + separator;
+    const remaining = width - used - separator;
+    if (remaining < 3) break;
+    const shownName = label.name.length + 2 <= remaining
+      ? label.name
+      : truncate(label.name, Math.max(1, remaining - 2));
+    const badgeWidth = shownName.length + 2 + separator;
+    result.push({ ...label, name: shownName, width: badgeWidth });
+    used += badgeWidth;
+    if (fullWidth > remaining) break;
+  }
+  return result;
+}
+
+function naturalLabelWidth(labels: PRLabel[]): number {
+  return labels.reduce((total, label) => total + label.name.length + 2 + (total ? 1 : 0), 0);
 }
 
 const EMPTY_HINTS: Record<Feed, string> = {
@@ -60,7 +100,6 @@ export function PRList(props: {
         const hasStack = group.rows.some((r) => r.stack !== null && r.stack !== undefined);
         const stackColumns = hasStack ? stackWidth + 1 : 0;
         const fixedWidth = 1 + 1 + numberWidth + 1 + stackColumns + metaWidth + 1;
-        const titleWidth = Math.max(8, props.width - fixedWidth - 2);
         const groupLabel = truncate(` ▸ ${group.repo}`, Math.max(0, props.width - 8));
         const color = repoColor(group.repo);
         return (
@@ -77,7 +116,12 @@ export function PRList(props: {
               const marker = row.unread ? "●" : "·";
               const number = fitCell(`#${row.number}`, numberWidth, "right");
               const stackBadge = row.stack ? `⛓${row.stack.position}/${row.stack.size}` : "";
-              const title = fitCell(row.title, titleWidth);
+              const availableWidth = Math.max(1, props.width - fixedWidth - 2);
+              const maxLabelWidth = Math.max(0, Math.min(30, availableWidth - 8));
+              const labelWidth = Math.min(maxLabelWidth, naturalLabelWidth(row.labels));
+              const badges = labelBadges(row.labels, labelWidth);
+              const shownLabelWidth = badges.reduce((total, badge) => total + badge.width, 0);
+              const title = fitCell(row.title, Math.max(1, availableWidth - shownLabelWidth));
               const meta = fitCell(rightPart(row, now), metaWidth, "right");
               return (
                 <box
@@ -102,6 +146,16 @@ export function PRList(props: {
                   {hasStack && <text fg={row.stack ? C.accent : C.dim} content={fitCell(stackBadge, stackWidth)} />}
                   {hasStack && <text content=" " />}
                   <text fg={selected ? C.selFg : row.unread ? C.fg : C.dim} attributes={selected ? TextAttributes.BOLD : undefined} content={title} />
+                  {badges.length > 0 && <text> {badges.map((badge, badgeIndex) => {
+                    const background = labelBackground(badge.color);
+                    return (
+                      <span
+                        key={`${badge.name}-${badgeIndex}`}
+                        fg={labelForeground(background)}
+                        bg={background}
+                      >{`${badgeIndex === 0 ? "" : " "}[${badge.name}]`}</span>
+                    );
+                  })}</text>}
                   <text fg={C.dim} content={` ${meta}`} />
                 </box>
               );

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS prs (
   repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL,
   body TEXT, comments INTEGER NOT NULL DEFAULT 0, html_url TEXT NOT NULL,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  labels_json TEXT NOT NULL DEFAULT '[]',
   seen_at TEXT, detail_updated_at TEXT,
   PRIMARY KEY (repo, number)
 );
@@ -30,6 +31,16 @@ CREATE INDEX IF NOT EXISTS idx_timeline_pr ON timeline_entries(repo, number, sub
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
+function ensurePrLabelsColumn(db: Database): void {
+  const columns = db.query<{ name: string }, []>("PRAGMA table_info(prs)").all();
+  if (!columns.some((column) => column.name === "labels_json")) {
+    // This is a compatible in-place migration for schema version 1 databases.
+    // Existing PR rows get the empty-list default and all other cached data is
+    // left untouched.
+    db.run("ALTER TABLE prs ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'");
+  }
+}
+
 export function applySchema(db: Database): void {
   db.run("PRAGMA journal_mode=WAL");
   const hasMeta = db
@@ -40,6 +51,7 @@ export function applySchema(db: Database): void {
     if (row) {
       const found = Number(row.value);
       if (found !== SCHEMA_VERSION) throw new SchemaMismatchError(found);
+      ensurePrLabelsColumn(db);
       return;
     }
   }

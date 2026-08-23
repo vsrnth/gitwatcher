@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GitHubClient } from "../src/github/client";
-import { fetchFeed, feedQuery, parseRepoFullName, REPO_QUERY_CHUNK_SIZE } from "../src/github/search";
+import { fetchFeed, feedQuery, parsePRLabels, parseRepoFullName, REPO_QUERY_CHUNK_SIZE } from "../src/github/search";
 import type { Feed } from "../src/types";
 
 type Call = { url: string };
@@ -52,6 +52,7 @@ function summary(n: number, author: string, comments: number) {
     htmlUrl: `https://github.com/o/r/pull/${n}`,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt: updatedAt(n),
+    labels: [],
   };
 }
 
@@ -97,11 +98,31 @@ describe("parseRepoFullName", () => {
   });
 });
 
+describe("parsePRLabels", () => {
+  test("keeps valid GitHub label names and colors and ignores malformed values", () => {
+    expect(parsePRLabels([
+      { name: "bug", color: "b60205" },
+      { name: "needs review", color: "0e8a16" },
+      { name: "missing color" },
+      "not a label",
+      null,
+    ])).toEqual([
+      { name: "bug", color: "b60205" },
+      { name: "needs review", color: "0e8a16" },
+    ]);
+  });
+
+  test("defaults absent or non-array labels to an empty list", () => {
+    expect(parsePRLabels(undefined)).toEqual([]);
+    expect(parsePRLabels({ name: "bug", color: "b60205" })).toEqual([]);
+  });
+});
+
 describe("fetchFeed", () => {
   test("maps fields, fills login/comments defaults, filters non-PR items", async () => {
     mockFetch(() =>
       searchResponse([
-        item(1),
+        item(1, { labels: [{ name: "bug", color: "b60205" }] }),
         { ...item(2), pull_request: undefined },
         { ...item(3), user: {} },
         { ...item(4), comments: undefined },
@@ -111,7 +132,11 @@ describe("fetchFeed", () => {
 
     const summaries = await fetchFeed(client, "mentions");
 
-    expect(summaries).toEqual([summary(1, "user-1", 1), summary(3, "unknown", 3), summary(4, "user-4", 0)]);
+    expect(summaries).toEqual([
+      { ...summary(1, "user-1", 1), labels: [{ name: "bug", color: "b60205" }] },
+      summary(3, "unknown", 3),
+      summary(4, "user-4", 0),
+    ]);
     expect(calls.length).toBe(1);
     expect(calls[0].url).toBe(
       "https://api.github.com/search/issues?q=" +

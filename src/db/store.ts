@@ -2,11 +2,28 @@ import { Database, type Statement } from "bun:sqlite";
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { applySchema, SchemaMismatchError } from "./schema";
-import type { Feed, FeedDelta, PRRow, PRSummary, TimelineEntry } from "../types";
+import type { Feed, FeedDelta, PRLabel, PRRow, PRSummary, TimelineEntry } from "../types";
 import { parsePRStack, type PRStack } from "../github/stack";
 import type { ReviewThread } from "../github/reviewThreads";
 
 const TIMELINE_FORMAT_VERSION = "3";
+
+function parseStoredLabels(raw: string | null): PRLabel[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((value): PRLabel[] => {
+      if (!value || typeof value !== "object") return [];
+      const label = value as { name?: unknown; color?: unknown };
+      return typeof label.name === "string" && typeof label.color === "string"
+        ? [{ name: label.name, color: label.color }]
+        : [];
+    });
+  } catch {
+    return [];
+  }
+}
 
 type PrRecord = {
   repo: string;
@@ -18,6 +35,7 @@ type PrRecord = {
   html_url: string;
   created_at: string;
   updated_at: string;
+  labels_json: string | null;
   seen_at: string | null;
   detail_updated_at: string | null;
 };
@@ -36,11 +54,12 @@ export class Store {
   private constructor(db: Database) {
     this.db = db;
     this.upsertPr = db.query(`
-      INSERT INTO prs (repo, number, title, author, comments, html_url, created_at, updated_at)
-      VALUES ($repo, $number, $title, $author, $comments, $htmlUrl, $createdAt, $updatedAt)
+      INSERT INTO prs (repo, number, title, author, comments, html_url, created_at, updated_at, labels_json)
+      VALUES ($repo, $number, $title, $author, $comments, $htmlUrl, $createdAt, $updatedAt, $labelsJson)
       ON CONFLICT(repo, number) DO UPDATE SET
         title = $title, author = $author, comments = $comments,
-        html_url = $htmlUrl, created_at = $createdAt, updated_at = $updatedAt
+        html_url = $htmlUrl, created_at = $createdAt, updated_at = $updatedAt,
+        labels_json = $labelsJson
     `);
     this.insertFeedMembership = db.query("INSERT OR IGNORE INTO pr_feeds (feed, repo, number) VALUES (?, ?, ?)");
     this.clearFeedMemberships = db.query("DELETE FROM pr_feeds WHERE feed = ?");
@@ -166,6 +185,7 @@ export class Store {
           $htmlUrl: item.htmlUrl,
           $createdAt: item.createdAt,
           $updatedAt: item.updatedAt,
+          $labelsJson: JSON.stringify(item.labels),
         });
         if (item.stack !== undefined) {
           this.setMetaStmt.run(this.stackMetaKey(item.repo, item.number), item.stack === null ? "" : JSON.stringify(item.stack));
@@ -190,6 +210,7 @@ export class Store {
       htmlUrl: r.html_url,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
+      labels: parseStoredLabels(r.labels_json),
       unread: r.seen_at === null || r.updated_at > r.seen_at,
       feeds: this.prFeeds.all(r.repo, r.number).map((f) => f.feed as Feed),
       stack: this.cachedStack(r.repo, r.number),

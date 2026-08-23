@@ -42,6 +42,7 @@ function pr(repo: string, number: number, updatedAt: string): PRSummary {
     htmlUrl: `https://github.com/${repo}/pull/${number}`,
     createdAt: "2026-01-01T00:00:00Z",
     updatedAt,
+    labels: [],
   };
 }
 
