@@ -592,16 +592,16 @@ features.
 - [x] **Verification**: render tests for palette/layout/selection/links, mouse divider drag/clamping,
   narrow/wide terminal resize, and full `bun test` + `bun run typecheck`.
 
-### Hunk diff handoff
+### Embedded Hunk diff viewer
 
 - [x] Add `GitHubClient` support for authenticated text responses using the GitHub diff media type,
   preserving timeout, retry, and rate-limit behavior.
-- [x] Bind `d` to fetch the selected PR's unified patch and open it with
-  `hunk patch <temporary.patch>` using inherited terminal I/O.
-- [x] Suspend OpenTUI before Hunk starts; always resume it and remove the temporary patch afterward.
-- [x] Detect a missing Hunk executable, prevent concurrent handoffs, and surface launch/fetch errors
-  in the status bar.
-- [x] Cover argv, patch contents, suspend/resume, cleanup, missing executable, and failure paths.
+- [x] Bind `d` to fetch the selected PR's unified patch and parse it with Hunk's reusable OpenTUI API.
+- [x] Render Hunk's responsive multi-file review stream inside gitwatcher, with scrolling,
+  horizontal panning, and `Esc` return navigation owned by the host app.
+- [x] Prevent concurrent loads, discard late patch responses after the viewer closes, and surface
+  fetch or parse failures in the status bar.
+- [x] Cover successful rendering, return navigation, load failure, and cancelled late responses.
 
 ### Native PR stack membership
 
@@ -639,7 +639,7 @@ features.
 - [x] Add the direct API wrapper for replying to a top-level inline review thread.
 - [x] Add mouse and keyboard thread focus/navigation and connect the reply wrapper to the composer.
 - [ ] Add native diff-line/range selection before enabling creation of brand-new inline comments.
-  Hunk session notes remain local and its process handoff does not return a selected line to gitwatcher.
+  Hunk's reusable OpenTUI stream currently exposes file/hunk selection rather than selectable diff rows.
 
 ### Pull-request labels
 

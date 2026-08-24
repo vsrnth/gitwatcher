@@ -48,14 +48,15 @@ number.
   elements, including changelog details, headings, lists, code, and links.
 - Conversation headers prefer each author's public GitHub profile name and
   fall back to their username when no name is available.
-- `d` opens the selected PR patch in Hunk when `hunk` is installed.
+- `d` opens the selected PR patch in the embedded Hunk diff viewer. Use `j` /
+  `k` or Page Up / Page Down to scroll, the arrow keys to pan long lines, and
+  `Esc` to return to the pull-request queue.
 - `c` writes a general PR comment. `[` / `]` selects an inline thread and `t`
   replies to it. Use `Ctrl+S` to review either message, then `y` to post, `e`
   to edit, or `Esc` to cancel.
 
 Comment POSTs are never automatically retried: if a request times out after
-GitHub accepts it, retrying could create a duplicate. Hunk's notes are local to
-its review session and are not GitHub comments, so gitwatcher posts through the
-GitHub API directly. Creating a brand-new inline comment still needs a native
-diff-line selection flow; the current Hunk handoff cannot return its selection
-to gitwatcher.
+GitHub accepts it, retrying could create a duplicate. The embedded Hunk viewer
+is currently read-only; gitwatcher posts comments through the GitHub API
+directly. Creating a brand-new inline comment still needs a native diff-line
+selection flow.

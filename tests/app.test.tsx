@@ -240,6 +240,92 @@ test("j/k moves selection and the detail pane follows", async () => {
   await waitForKeyword(setup, "── dana · body");
 });
 
+test("d opens the selected pull request in the embedded Hunk viewer and escape returns", async () => {
+  const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
+  const requested: string[] = [];
+  const base = fakeGitHubClient(rows);
+  const client = {
+    ...base,
+    text: async (path: string) => {
+      requested.push(path);
+      return [
+        "diff --git a/src/widget.ts b/src/widget.ts",
+        "index 1111111..2222222 100644",
+        "--- a/src/widget.ts",
+        "+++ b/src/widget.ts",
+        "@@ -1 +1,2 @@",
+        "-export const widget = false;",
+        "+export const widget = true;",
+        "+export const widgetName = 'terminal';",
+        "",
+      ].join("\n");
+    },
+  } as unknown as GitHubClient;
+  const { setup } = await renderApp(client, { rows });
+  await waitForKeyword(setup, "root body of #7");
+
+  await press(setup, "d");
+  const diff = await waitForKeyword(setup, "widgetName");
+
+  expect(requested).toEqual(["/repos/o/r/pulls/7"]);
+  expect(diff).toContain("DIFF · o/r#7");
+  expect(diff).toContain("widget.ts");
+  expect(diff).toContain("export const widget");
+  expect(diff).toContain("esc back");
+  expect(diff).not.toContain("root body of #7");
+
+  await press(setup, "\x1b");
+  const detail = await waitForKeyword(setup, "root body of #7");
+  expect(detail).not.toContain("DIFF · o/r#7");
+});
+
+test("a failed embedded diff load returns to the queue and surfaces the error", async () => {
+  const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
+  const base = fakeGitHubClient(rows);
+  const client = {
+    ...base,
+    text: async () => { throw new Error("patch unavailable"); },
+  } as unknown as GitHubClient;
+  const { setup } = await renderApp(client, { rows });
+  await waitForKeyword(setup, "root body of #7");
+
+  await press(setup, "d");
+  const frame = await waitForKeyword(setup, "patch unavailable");
+
+  expect(frame).toContain("root body of #7");
+  expect(frame).not.toContain("DIFF · o/r#7");
+});
+
+test("escaping a loading diff prevents its late response from reopening the viewer", async () => {
+  const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
+  const { promise, resolve } = Promise.withResolvers<string>();
+  const base = fakeGitHubClient(rows);
+  const client = { ...base, text: async () => promise } as unknown as GitHubClient;
+  const { setup } = await renderApp(client, { rows });
+  await waitForKeyword(setup, "root body of #7");
+
+  await press(setup, "d");
+  expect(await waitForKeyword(setup, "loading diff…")).toContain("DIFF · o/r#7");
+  await press(setup, "\x1b");
+  expect(await waitForKeyword(setup, "root body of #7")).not.toContain("DIFF · o/r#7");
+
+  resolve([
+    "diff --git a/a.ts b/a.ts",
+    "--- a/a.ts",
+    "+++ b/a.ts",
+    "@@ -1 +1 @@",
+    "-old",
+    "+late response",
+    "",
+  ].join("\n"));
+  await Bun.sleep(50);
+
+  const frame = setup.captureCharFrame();
+  expect(frame).toContain("root body of #7");
+  expect(frame).not.toContain("late response");
+  expect(frame).not.toContain("DIFF · o/r#7");
+});
+
 test("5 opens the unresolved queue", async () => {
   const { setup } = await renderApp(fakeGitHubClient([pr({ number: 7 })]));
   await waitForKeyword(setup, "root body of #7");
