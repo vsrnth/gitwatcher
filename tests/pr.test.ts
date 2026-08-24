@@ -118,14 +118,14 @@ describe("mergeTimeline", () => {
     expect(entries.map((e) => e.id)).toEqual(["body", "comment:30", "comment:4"]);
   });
 
-  test("keeps inline review comments out of the activity timeline", () => {
+  test("omits status-only COMMENTED review summaries represented by inline review threads", () => {
     const entries = mergeTimeline(
       { author: "a", body: "b", createdAt: "2026-03-01T00:00:00Z" },
       [],
       [review(20, "COMMENTED", { at: "2026-03-01T03:00:00Z" })],
     );
 
-    expect(entries.map((e) => e.id)).toEqual(["body", "review:20"]);
+    expect(entries.map((e) => e.id)).toEqual(["body"]);
   });
 });
 
@@ -283,7 +283,7 @@ describe("fetchConversation", () => {
 
   test("continues through full issue-comment and review pages", async () => {
     const commentsPage = Array.from({ length: 100 }, (_, i) => comment(i + 1, `2026-03-01T00:${String(i).padStart(2, "0")}:00Z`));
-    const reviewsPage = Array.from({ length: 100 }, (_, i) => review(i + 1, "COMMENTED", { at: `2026-03-02T00:${String(i).padStart(2, "0")}:00Z` }));
+    const reviewsPage = Array.from({ length: 100 }, (_, i) => review(i + 1, "APPROVED", { at: `2026-03-02T00:${String(i).padStart(2, "0")}:00Z` }));
     mockFetch((url) => {
       const page = new URL(url).searchParams.get("page");
       if (url.endsWith("/pulls/8")) {

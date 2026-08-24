@@ -40,6 +40,39 @@ export function collectDeltas(map: Partial<Record<Feed, FeedDelta>>): {
   return { count, lines: [...seen].slice(0, 3) };
 }
 
+type NotificationTarget = { key: string; url: string };
+
+function notificationTarget(key: string): NotificationTarget | null {
+  const match = /^([^/\s]+\/[^#\s]+)#([1-9]\d*)$/.exec(key);
+  if (!match) return null;
+  return { key, url: `https://github.com/${match[1]}/pull/${match[2]}` };
+}
+
+function openCommand(url: string): string[] {
+  return process.platform === "darwin" ? ["open", url] : ["xdg-open", url];
+}
+
+/** Open a notification target only when the desktop invokes its default action. */
+export function handleNotificationAction(action: string, url: string): boolean {
+  if (action.trim() !== "default") return false;
+  try {
+    _spawnImpl(openCommand(url), { stdout: "ignore", stderr: "ignore" });
+    return true;
+  } catch {
+    // Opening a browser is best-effort, like displaying the notification.
+    return false;
+  }
+}
+
+async function watchNotificationAction(
+  process: ReturnType<typeof Bun.spawn>,
+  url: string,
+): Promise<void> {
+  if (!(process.stdout instanceof ReadableStream)) return;
+  const action = await Bun.readableStreamToText(process.stdout);
+  handleNotificationAction(action, url);
+}
+
 export async function notifyDeltas(
   store: Store,
   map: Partial<Record<Feed, FeedDelta>>,
@@ -53,10 +86,23 @@ export async function notifyDeltas(
   } catch {
     // bell is best-effort
   }
-  try {
-    _spawnImpl(["notify-send", "-a", "gitwatcher", "gitwatcher", `${count} updated:\n${lines.join("\n")}`]);
-  } catch {
-    // notify-send may be absent (ENOENT); best-effort
+  const targets = lines.map(notificationTarget).filter((target): target is NotificationTarget => target !== null);
+  for (const [index, target] of targets.entries()) {
+    const remaining = index === targets.length - 1 ? Math.max(0, count - targets.length) : 0;
+    const body = `${target.key} updated${remaining > 0 ? ` · ${remaining} more` : ""}`;
+    try {
+      const process = _spawnImpl(
+        ["notify-send", "-a", "gitwatcher", "-A", "default=Open on GitHub", "gitwatcher", body],
+        { stdout: "pipe", stderr: "ignore" },
+      );
+      // notify-send waits for activation when an action is present. Observe it
+      // in the background so polling never waits for user input.
+      void watchNotificationAction(process, target.url).catch(() => {
+        // notify-send may be absent or the notification daemon may close it.
+      });
+    } catch {
+      // notify-send may be absent (ENOENT); best-effort
+    }
   }
   return true;
 }

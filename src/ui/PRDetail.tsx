@@ -47,6 +47,11 @@ function entryHeader(entry: TimelineEntry, review: ReviewPresentation | null, no
   return `${who} · ${kind} · ${timestamp}`;
 }
 
+function isDuplicateInlineReviewSummary(entry: TimelineEntry): boolean {
+  const review = reviewPresentation(entry);
+  return review?.state === "COMMENTED" && review.body.trim().length === 0;
+}
+
 export function PRDetail(props: {
   repo: string;
   number: number;
@@ -69,7 +74,11 @@ export function PRDetail(props: {
   const contentWidth = Math.max(1, props.width - 1);
   const reviewThreads = props.reviewThreads ?? [];
   const bodyEntries = props.entries.filter((entry) => entry.kind === "body");
-  const activityEntries = props.entries.filter((entry) => entry.kind !== "body");
+  // Apply this at render time as well as ingestion so conversations cached by
+  // older versions stop showing duplicate status-only COMMENTED reviews.
+  const activityEntries = props.entries.filter(
+    (entry) => entry.kind !== "body" && !isDuplicateInlineReviewSummary(entry),
+  );
   const renderEntry = (entry: TimelineEntry) => {
     const review = reviewPresentation(entry);
     const body = review?.body ?? entry.text;

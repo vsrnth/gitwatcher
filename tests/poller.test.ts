@@ -7,7 +7,9 @@ import { GitHubClient } from "../src/github/client";
 import { FEEDS, type Feed, type FeedDelta, type PRSummary } from "../src/types";
 import {
   collectDeltas,
+  handleNotificationAction,
   notificationsEnabled,
+  notifyDeltas,
   setSpawnImplForTests,
   setWriteBellForTests,
   toggleNotifications,
@@ -163,7 +165,7 @@ describe("sweep", () => {
     store.close();
   });
 
-  test("second sweep with bumps notifies with count and up-to-3 lines; muted does not", async () => {
+  test("second sweep creates actionable notifications for up to 3 changed PRs; muted does not", async () => {
     const store = Store.open(dbPath);
     const client = new GitHubClient("t");
     const spawnedArgs: string[][] = [];
@@ -206,14 +208,13 @@ describe("sweep", () => {
     });
 
     expect(result.notified).toBe(true);
-    expect(spawned).toBe(1);
+    expect(spawned).toBe(3);
     expect(bells).toBe(1);
-    const lastArgs = spawnedArgs.at(-1) ?? null;
-    expect(lastArgs?.[0]).toBe("notify-send");
-    expect(lastArgs?.[1]).toBe("-a");
-    expect(lastArgs?.[2]).toBe("gitwatcher");
-    expect(lastArgs?.[3]).toBe("gitwatcher");
-    expect(lastArgs?.[4]).toBe("5 updated:\na/b#1\na/b#2\na/b#3");
+    expect(spawnedArgs.map((args) => args.slice(0, 7))).toEqual([
+      ["notify-send", "-a", "gitwatcher", "-A", "default=Open on GitHub", "gitwatcher", "a/b#1 updated"],
+      ["notify-send", "-a", "gitwatcher", "-A", "default=Open on GitHub", "gitwatcher", "a/b#2 updated"],
+      ["notify-send", "-a", "gitwatcher", "-A", "default=Open on GitHub", "gitwatcher", "a/b#3 updated · 2 more"],
+    ]);
 
     // muted: no notify
     expect(await toggleNotifications(store)).toBe(false);
@@ -222,8 +223,8 @@ describe("sweep", () => {
       fetchFeedImpl: fakeFetch({ mine: [pr("a/b", 3, "2026-01-03T00:00:00Z")] }),
     });
     expect(muted.notified).toBe(false);
-    expect(spawned).toBe(1);
-    expect(spawnedArgs).toHaveLength(1);
+    expect(spawned).toBe(3);
+    expect(spawnedArgs).toHaveLength(3);
     expect(bells).toBe(1);
     store.close();
   });
@@ -274,5 +275,55 @@ describe("notificationsEnabled / toggleNotifications", () => {
     expect(await toggleNotifications(store)).toBe(true);
     expect(notificationsEnabled(store)).toBe(true);
     store.close();
+  });
+});
+
+describe("notification activation", () => {
+  test("routes a clicked notification through to its matching PR URL", async () => {
+    const store = Store.open(dbPath);
+    const spawnedArgs: string[][] = [];
+    setWriteBellForTests(() => {});
+    setSpawnImplForTests(((args: string[]) => {
+      spawnedArgs.push(args);
+      if (args[0] === "notify-send") {
+        return { stdout: new Response("default\n").body } as never;
+      }
+      return {} as never;
+    }) as unknown as typeof Bun.spawn);
+
+    expect(await notifyDeltas(store, { mine: delta(1, 0, ["octo/repo#42"]) })).toBe(true);
+    for (let attempt = 0; attempt < 10 && spawnedArgs.length < 2; attempt++) await Bun.sleep(0);
+
+    expect(spawnedArgs[0]).toContain("octo/repo#42 updated");
+    expect(spawnedArgs[1]).toEqual([
+      process.platform === "darwin" ? "open" : "xdg-open",
+      "https://github.com/octo/repo/pull/42",
+    ]);
+    store.close();
+  });
+
+  test("opens the PR URL for the desktop notification's default action", () => {
+    const spawnedArgs: string[][] = [];
+    setSpawnImplForTests(((args: string[]) => {
+      spawnedArgs.push(args);
+      return {} as never;
+    }) as unknown as typeof Bun.spawn);
+
+    expect(handleNotificationAction("default\n", "https://github.com/a/b/pull/42")).toBe(true);
+    expect(spawnedArgs).toEqual([[
+      process.platform === "darwin" ? "open" : "xdg-open",
+      "https://github.com/a/b/pull/42",
+    ]]);
+  });
+
+  test("does not open a URL when the notification is dismissed", () => {
+    let spawned = false;
+    setSpawnImplForTests((() => {
+      spawned = true;
+      return {} as never;
+    }) as typeof Bun.spawn);
+
+    expect(handleNotificationAction("", "https://github.com/a/b/pull/42")).toBe(false);
+    expect(spawned).toBe(false);
   });
 });

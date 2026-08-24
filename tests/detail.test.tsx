@@ -201,6 +201,34 @@ test("PRDetail keeps status-only reviews to one compact row", async () => {
   expect(frame).not.toContain("[CHANGES_REQUESTED]");
 });
 
+test("PRDetail hides status-only COMMENTED reviews from older cached conversations", async () => {
+  const setup = await renderDetailNode(
+    <PRDetail
+      {...detailProps()}
+      entries={[
+        {
+          id: "review:commented",
+          kind: "review",
+          author: "srinath",
+          submittedAt: "2026-08-19T14:55:00Z",
+          text: "[COMMENTED]",
+        },
+        {
+          id: "review:approved",
+          kind: "review",
+          author: "james",
+          submittedAt: "2026-08-20T14:55:00Z",
+          text: "[APPROVED]",
+        },
+      ]}
+    />,
+  );
+  const frame = await setup.waitForFrame((current) => current.includes("james · review (APPROVED)"));
+
+  expect(frame).not.toContain("srinath · review (COMMENTED)");
+  expect(frame).toContain("james · review (APPROVED)");
+});
+
 test("PRDetail review headers cannot retain a text-selection caret", async () => {
   const setup = await renderDetailNode(
     <PRDetail
@@ -210,7 +238,7 @@ test("PRDetail review headers cannot retain a text-selection caret", async () =>
         kind: "review",
         author: "sheminanto",
         submittedAt: "2026-08-04T05:53:23Z",
-        text: "[COMMENTED]",
+        text: "[COMMENTED] review-level summary",
       }]}
     />,
   );

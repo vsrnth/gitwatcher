@@ -66,7 +66,11 @@ export function mergeTimeline(
       submittedAt: c.created_at,
       text: c.body,
     })),
-    ...reviews.map((r) => ({
+    // GitHub creates a status-only COMMENTED review when inline comments are
+    // submitted. Those comments are rendered in ReviewThreads, so keeping the
+    // empty parent review here only duplicates them in Activity. A review-level
+    // body is still unique conversation content and must remain visible.
+    ...reviews.filter((r) => r.state !== "COMMENTED" || Boolean(r.body?.trim())).map((r) => ({
       id: `review:${r.id}`,
       kind: "review" as const,
       author: userDisplayName(r.user),
