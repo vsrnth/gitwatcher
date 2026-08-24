@@ -22,7 +22,7 @@ export function StatusBar(props: {
     { key: "m", label: compact ? "read" : "read/unread" },
     { key: "enter", label: "open" },
     { key: "r", label: compact ? "sync" : "refresh", when: !minimal },
-    { key: "d", label: "diff", when: !minimal },
+    { key: "d", label: "Hunk", when: !minimal },
     { key: "c/t", label: "post", when: !compact },
     { key: "n", label: compact ? (props.notifsOn ? "on" : "off") : `notify:${props.notifsOn ? "on" : "off"}`, when: !minimal },
     { key: compact ? `api${props.rateRemaining ?? "?"}` : `api ${props.rateRemaining ?? "?"}`, label: pause ?? "", when: !minimal },

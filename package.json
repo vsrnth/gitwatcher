@@ -11,6 +11,7 @@
   "dependencies": {
     "@opentui/core": "0.5.6",
     "@opentui/react": "0.5.6",
+    "hunk-gh-review": "github:phl28/hunk-gh-review#a5bfdc1ba86a789c360a28dcd8103a5acd348004",
     "hunkdiff": "0.19.0",
     "react": "^19.2.0"
   },

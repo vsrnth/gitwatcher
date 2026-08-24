@@ -7,7 +7,7 @@ import { fetchConversation, fetchPullStack } from "./github/pr";
 import type { ReviewThread } from "./github/reviewThreads";
 import { postGeneralComment, replyToReviewThread } from "./github/comments";
 import type { PRStack } from "./github/stack";
-import { createHunkDiffFilesFromPatch, type HunkDiffFile, type HunkDiffSelection } from "hunkdiff/opentui";
+import { launchHunkReview, type HunkReviewLauncher } from "./hunk";
 import { autoPollDelayMs, sweep } from "./poller";
 import { notificationsEnabled, toggleNotifications } from "./notify";
 import { POLL_INTERVAL_MS } from "./config";
@@ -20,7 +20,6 @@ import { groupQueueRows, PRList } from "./ui/PRList";
 import { PRDetail } from "./ui/PRDetail";
 import { StatusBar } from "./ui/StatusBar";
 import { CommentComposer, type CommentComposerState } from "./ui/CommentComposer";
-import { DiffViewer } from "./ui/DiffViewer";
 import { C } from "./ui/theme";
 
 type DetailTarget = {
@@ -35,12 +34,6 @@ type CommentTarget = DetailTarget & {
   label: string;
 };
 
-type DiffScreen = {
-  target: DetailTarget;
-  files: HunkDiffFile[] | null;
-  selection?: HunkDiffSelection;
-};
-
 const LIST_MIN_WIDTH = 32;
 const DETAIL_MIN_WIDTH = 24;
 const DIVIDER_WIDTH = 1;
@@ -50,7 +43,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-export function App(props: { client: GitHubClient | null; store: Store; config?: GitWatcherConfig }) {
+export function App(props: {
+  client: GitHubClient | null;
+  store: Store;
+  config?: GitWatcherConfig;
+  launchReview?: HunkReviewLauncher;
+}) {
   const [state, dispatch] = useReducer(reducer, undefined, () =>
     initialState(notificationsEnabled(props.store), props.store.lastCompletePollAt()),
   );
@@ -65,8 +63,6 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
-  const [diffScreen, setDiffScreen] = useState<DiffScreen | null>(null);
-  const [diffHorizontalOffset, setDiffHorizontalOffset] = useState(0);
   const [commentError, setCommentError] = useState<string | null>(null);
   const [composer, setComposer] = useState<CommentComposerState | null>(null);
   const [commentTarget, setCommentTarget] = useState<CommentTarget | null>(null);
@@ -105,10 +101,6 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   const activeDetailKeyRef = useRef<string | null>(null);
   const dividerDraggingRef = useRef(false);
   const diffOpeningRef = useRef(false);
-  const diffRequestIdRef = useRef(0);
-  const diffScreenRef = useRef<DiffScreen | null>(null);
-  diffScreenRef.current = diffScreen;
-  const diffScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const composerRef = useRef<CommentComposerState | null>(null);
   composerRef.current = composer;
   const commentTargetRef = useRef<CommentTarget | null>(null);
@@ -311,40 +303,33 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
   }
 
   async function openDiff(): Promise<void> {
-    if (props.client === null || rowRef.current === null || diffOpeningRef.current) {
+    if (diffOpeningRef.current) {
+      feedback("Hunk review is already opening");
+      return;
+    }
+    if (props.client === null || rowRef.current === null) {
       feedback(props.client === null ? "GitHub is not connected" : "no pull request selected");
       return;
     }
     const target = rowRef.current;
-    const requestId = ++diffRequestIdRef.current;
     diffOpeningRef.current = true;
     setDiffError(null);
-    setDiffHorizontalOffset(0);
-    setDiffScreen({ target, files: null });
+    feedback("loading PR diff for Hunk…");
     try {
       const patch = await props.client.text(`/repos/${target.repo}/pulls/${target.number}`);
-      if (diffRequestIdRef.current !== requestId) return;
-      const files = createHunkDiffFilesFromPatch(patch, `${target.repo}#${target.number}`);
-      setDiffScreen({
-        target,
-        files,
-        selection: files[0] ? { fileId: files[0].id, hunkIndex: 0 } : undefined,
+      await (props.launchReview ?? launchHunkReview)({
+        renderer,
+        repo: target.repo,
+        number: target.number,
+        patch,
       });
+      feedback("closed Hunk review");
+      await loadDetail(target, true);
     } catch (error) {
-      if (diffRequestIdRef.current === requestId) {
-        setDiffScreen(null);
-        setDiffError(error instanceof Error ? error.message : String(error));
-      }
+      setDiffError(error instanceof Error ? error.message : String(error));
     } finally {
-      if (diffRequestIdRef.current === requestId) diffOpeningRef.current = false;
+      diffOpeningRef.current = false;
     }
-  }
-
-  function closeDiff(): void {
-    diffRequestIdRef.current++;
-    diffOpeningRef.current = false;
-    setDiffScreen(null);
-    setDiffHorizontalOffset(0);
   }
 
   function reviewComment(body: string): void {
@@ -429,45 +414,6 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         setComposer({ stage: "compose", body: activeComposer.body });
       }
       return;
-    }
-
-    if (diffScreenRef.current !== null) {
-      switch (key.name) {
-        case "escape":
-          closeDiff();
-          return;
-        case "q":
-          renderer.destroy();
-          return;
-        case "j":
-        case "down":
-          diffScrollRef.current?.scrollBy(1);
-          return;
-        case "k":
-        case "up":
-          diffScrollRef.current?.scrollBy(-1);
-          return;
-        case "d":
-          if (key.ctrl) diffScrollRef.current?.scrollBy(10);
-          return;
-        case "u":
-          if (key.ctrl) diffScrollRef.current?.scrollBy(-10);
-          return;
-        case "pagedown":
-          diffScrollRef.current?.scrollBy(10);
-          return;
-        case "pageup":
-          diffScrollRef.current?.scrollBy(-10);
-          return;
-        case "left":
-          setDiffHorizontalOffset((offset) => Math.max(0, offset - 4));
-          return;
-        case "right":
-          setDiffHorizontalOffset((offset) => offset + 4);
-          return;
-        default:
-          return;
-      }
     }
 
     if (helpOpen) {
@@ -637,19 +583,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         lastPollAt={state.lastPollAt}
         staleFeeds={FEEDS.filter((feed) => state.feedStatus[feed]?.error).map((feed) => feed)}
       />
-      {diffScreen !== null ? (
-        <DiffViewer
-          repo={diffScreen.target.repo}
-          number={diffScreen.target.number}
-          title={diffScreen.target.title}
-          files={diffScreen.files}
-          selection={diffScreen.selection}
-          onSelectionChange={(selection) => setDiffScreen((screen) => screen === null ? null : { ...screen, selection })}
-          horizontalOffset={diffHorizontalOffset}
-          width={totalWidth}
-          scrollRef={diffScrollRef}
-        />
-      ) : narrow && !narrowDetail ? (
+      {narrow && !narrowDetail ? (
         <box style={{ flexDirection: "column", flexGrow: 1 }}>
           <FeedTabs
             store={props.store}
@@ -733,7 +667,7 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
           onReview={reviewComment}
         />
       )}
-      {diffScreen === null && <StatusBar
+      <StatusBar
         rateRemaining={rateRemaining}
         notifsOn={state.notifsOn}
         sweeping={state.sweeping}
@@ -742,12 +676,12 @@ export function App(props: { client: GitHubClient | null; store: Store; config?:
         width={totalWidth}
         rateResetAt={props.client?.rateLimit && autoPollDelayMs(props.client) > 0 ? props.client.rateLimit.resetEpochSec * 1000 : null}
         narrow={narrow && !narrowDetail}
-      />}
-      {diffScreen === null && helpOpen && (
+      />
+      {helpOpen && (
         <box style={{ position: "absolute", top: 3, left: 2, width: Math.max(20, Math.min(64, totalWidth - 4)), flexDirection: "column", border: true, borderColor: C.accent, paddingLeft: 1, paddingRight: 1, backgroundColor: C.panel }}>
           <text fg={C.accent} content="HELP · ? closes" />
           <text content="j/k move · 1-5 feeds · / filter queue" />
-          <text content="enter open detail/browser · d open diff · r refresh" />
+          <text content="d Hunk review · inside Hunk: c note · S submit · T threads" />
           <text content="c comment · t reply · ctrl+s review" />
           <text content="m toggles read/unread (selection is preview-only)" />
         </box>

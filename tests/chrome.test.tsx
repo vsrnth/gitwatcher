@@ -291,7 +291,7 @@ test("StatusBar shows keybinding hints, notify state, api budget, error", async 
     1,
   );
   expect(frame).toContain("r sync");
-  expect(frame).toContain("d diff");
+  expect(frame).toContain("d Hunk");
   expect(frame).toContain("enter open");
   expect(frame).toContain("n on");
   expect(frame).toContain("api12");

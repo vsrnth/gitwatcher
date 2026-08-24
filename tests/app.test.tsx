@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import type { GitHubClient } from "../src/github/client";
 import type { Store } from "../src/db/store";
+import type { HunkReviewLauncher } from "../src/hunk";
 import { App } from "../src/App";
 import { fakeGitHubClient, pr, seedRows, tmpStore } from "./helpers";
 
@@ -15,7 +16,7 @@ type RowOpts = Parameters<typeof pr>[0];
 
 async function renderApp(
   client: GitHubClient | null,
-  opts?: { rows?: RowOpts[]; width?: number; height?: number },
+  opts?: { rows?: RowOpts[]; width?: number; height?: number; launchReview?: HunkReviewLauncher },
 ): Promise<{ setup: Awaited<ReturnType<typeof testRender>>; store: Store }> {
   const store = tmpStore();
   cleanups.push(() => store.close());
@@ -29,7 +30,7 @@ async function renderApp(
     },
   ]).map((over) => pr(over));
   seedRows(store, "review_requested", rows);
-  const setup = await testRender(<App client={client} store={store} />, {
+  const setup = await testRender(<App client={client} store={store} launchReview={opts?.launchReview} />, {
     width: opts?.width ?? 100,
     height: opts?.height ?? 30,
   });
@@ -240,9 +241,10 @@ test("j/k moves selection and the detail pane follows", async () => {
   await waitForKeyword(setup, "── dana · body");
 });
 
-test("d opens the selected pull request in the embedded Hunk viewer and escape returns", async () => {
+test("d hands the selected pull request patch to the full Hunk review app", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
   const requested: string[] = [];
+  const launches: Array<{ repo: string; number: number; patch: string }> = [];
   const base = fakeGitHubClient(rows);
   const client = {
     ...base,
@@ -261,25 +263,26 @@ test("d opens the selected pull request in the embedded Hunk viewer and escape r
       ].join("\n");
     },
   } as unknown as GitHubClient;
-  const { setup } = await renderApp(client, { rows });
+  const { setup } = await renderApp(client, {
+    rows,
+    launchReview: async ({ repo, number, patch }) => {
+      launches.push({ repo, number, patch });
+      return { exitCode: 0 };
+    },
+  });
   await waitForKeyword(setup, "root body of #7");
 
   await press(setup, "d");
-  const diff = await waitForKeyword(setup, "widgetName");
+  const frame = await waitForKeyword(setup, "closed Hunk review");
 
   expect(requested).toEqual(["/repos/o/r/pulls/7"]);
-  expect(diff).toContain("DIFF · o/r#7");
-  expect(diff).toContain("widget.ts");
-  expect(diff).toContain("export const widget");
-  expect(diff).toContain("esc back");
-  expect(diff).not.toContain("root body of #7");
-
-  await press(setup, "\x1b");
-  const detail = await waitForKeyword(setup, "root body of #7");
-  expect(detail).not.toContain("DIFF · o/r#7");
+  expect(launches).toHaveLength(1);
+  expect(launches[0]).toMatchObject({ repo: "o/r", number: 7 });
+  expect(launches[0]!.patch).toContain("diff --git a/src/widget.ts b/src/widget.ts");
+  expect(frame).toContain("root body of #7");
 });
 
-test("a failed embedded diff load returns to the queue and surfaces the error", async () => {
+test("a failed PR patch load leaves the queue visible and surfaces the error", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
   const base = fakeGitHubClient(rows);
   const client = {
@@ -293,37 +296,23 @@ test("a failed embedded diff load returns to the queue and surfaces the error", 
   const frame = await waitForKeyword(setup, "patch unavailable");
 
   expect(frame).toContain("root body of #7");
-  expect(frame).not.toContain("DIFF · o/r#7");
 });
 
-test("escaping a loading diff prevents its late response from reopening the viewer", async () => {
+test("a failed Hunk launch leaves the queue visible and surfaces the error", async () => {
   const rows = [pr({ number: 7, title: "Add widget support", author: "dana" })];
-  const { promise, resolve } = Promise.withResolvers<string>();
   const base = fakeGitHubClient(rows);
-  const client = { ...base, text: async () => promise } as unknown as GitHubClient;
-  const { setup } = await renderApp(client, { rows });
+  const client = { ...base, text: async () => "diff --git a/a.ts b/a.ts\n" } as unknown as GitHubClient;
+  const { setup } = await renderApp(client, {
+    rows,
+    launchReview: async () => {
+      throw new Error("Hunk could not start");
+    },
+  });
   await waitForKeyword(setup, "root body of #7");
 
   await press(setup, "d");
-  expect(await waitForKeyword(setup, "loading diff…")).toContain("DIFF · o/r#7");
-  await press(setup, "\x1b");
-  expect(await waitForKeyword(setup, "root body of #7")).not.toContain("DIFF · o/r#7");
-
-  resolve([
-    "diff --git a/a.ts b/a.ts",
-    "--- a/a.ts",
-    "+++ b/a.ts",
-    "@@ -1 +1 @@",
-    "-old",
-    "+late response",
-    "",
-  ].join("\n"));
-  await Bun.sleep(50);
-
-  const frame = setup.captureCharFrame();
+  const frame = await waitForKeyword(setup, "Hunk could not start");
   expect(frame).toContain("root body of #7");
-  expect(frame).not.toContain("late response");
-  expect(frame).not.toContain("DIFF · o/r#7");
 });
 
 test("5 opens the unresolved queue", async () => {
