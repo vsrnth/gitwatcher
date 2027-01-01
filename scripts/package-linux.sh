@@ -9,7 +9,7 @@ cd "$root/desktop"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 nsh package --target linux --format deb --icon Icon.svg -o "$work"
-set -- "$work"/localgit_*.deb
+set -- "$work"/gitwatcher_*.deb
 arch=$(dpkg-deb -f "$1" Architecture)
 version=$(dpkg-deb -f "$1" Version)
 
@@ -21,4 +21,4 @@ sed -i -e '/^Depends:/s/libc6 (>= [^)]*)/libc6 (>= 2.39)/' \
        -e 's/^Description:.*/Description: Desktop inbox for GitHub pull requests, issues and notifications/' \
        "$work/package/DEBIAN/control"
 dpkg-deb --root-owner-group -Zgzip -b "$work/package" "$out/$(basename "$1")"
-cp "$work/LocalGit.tar.gz" "$out/LocalGit-$version-linux-$arch.tar.gz"
+cp "$work/gitwatcher.tar.gz" "$out/gitwatcher-$version-linux-$arch.tar.gz"

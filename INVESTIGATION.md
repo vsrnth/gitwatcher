@@ -1,4 +1,4 @@
-# LocalGit · Catch private PR feedback before opening GitHub
+# gitwatcher · Catch private PR feedback before opening GitHub
 
 Build a macOS menu-bar inbox with Native Shell 0.12 and the user's existing GitHub CLI login. Start with comments on PRs I wrote, PRs that request my review, and PRs I pin. Include mentions and review requests from the GitHub inbox. No clone, hosted backend, separate access token, or write permission is needed for this workflow.
 

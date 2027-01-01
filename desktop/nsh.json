@@ -1,5 +1,5 @@
 {
-  "name": "LocalGit",
+  "name": "gitwatcher",
   "id": "dev.localgit.desktop",
   "version": "0.2.0",
   "build": 2,
