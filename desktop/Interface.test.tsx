@@ -273,3 +273,63 @@ test("draft status and comment action stay visible as the composer wraps", async
   expect(status.width > status.height).toBe(true)
   expect(app.layout("label:Comment")?.clipped).toBe(false)
 })
+
+test("unmarking a filtered file selects another match and keeps the empty state reachable", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("id:item-studio/tools#142")
+  await app.press("Changes 2")
+  if (app.count("Basic view")) await app.press("Basic view")
+  await app.press("Mark reviewed")
+  await app.press("text:src/timing.ts")
+  await app.press("Mark reviewed")
+  await app.press("Reviewed")
+  await app.press("Unmark file")
+  await app.waitFor("text:+  persistDraft()")
+  await app.press("Unmark file")
+  await app.waitFor("No matching files")
+  await app.press("Reviewed")
+  await app.waitFor("Mark reviewed")
+})
+
+for (const filter of ["Reviewed", "Unreviewed"]) {
+  test(filter + " keeps inline drafts when the last matching section disappears", async () => {
+    const app = await open("./Demo.tsx", desktop)
+    await app.press("Changes 1")
+    if (app.count("Basic view")) await app.press("Basic view")
+    if (filter === "Reviewed") await app.press("Mark reviewed")
+    await app.press(filter)
+    await app.press("text:+  persistDraft()")
+    await app.type("id:inline", "Keep this draft")
+    await app.press(filter === "Reviewed" ? "Unmark section" : "Review section")
+    await app.waitFor("No matching files")
+    await app.press(filter)
+    await app.press("text:+  persistDraft()")
+    expect(app.value("id:inline")).toBe("Keep this draft")
+  })
+}
+
+test("filtering out an edited section returns to the remaining patch", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("id:item-studio/tools#142")
+  await app.press("Changes 2")
+  if (app.count("Basic view")) await app.press("Basic view")
+  await app.press("text:src/timing.ts")
+  await app.press("Unreviewed")
+  await app.press("text:+start()")
+  await app.press("Review section >> nth=0")
+  await app.waitFor("text:+stop()")
+  expect(app.count("id:inline")).toBe(0)
+  await app.press("Unreviewed")
+  await app.waitFor("text:+start()")
+})
+
+test("the bookmark stays visible alongside pending feedback", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  const bookmark = "id:item-studio/desktop#143 >> label:Saved conversation"
+  expect(app.count(bookmark)).toBe(0)
+  await app.press("Save")
+  await app.waitFor(bookmark)
+  await app.waitFor("text:sam · Could we keep the draft when the user switches branches?")
+  await app.press("label:Saved")
+  expect(app.count(bookmark)).toBe(0)
+})

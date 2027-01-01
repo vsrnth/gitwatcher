@@ -26,7 +26,11 @@ function collapse(closed: boolean) {
 }
 collapse(narrow.matches)
 narrow.onchange = () => collapse(narrow.matches)
-el("toggle").onclick = () => collapse(!document.body.classList.contains("closed"))
+el("toggle").onclick = () => {
+  const opening = document.body.classList.contains("closed")
+  if (narrow.matches && opening) code.closeSearch()
+  collapse(!opening)
+}
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && narrow.matches && !detail.open) collapse(true)
 })
@@ -68,6 +72,16 @@ function send(type: string, payload = {}) {
 }
 let tree: FileTree | undefined
 let updating = false
+// Activating the current file doesn't fire onSelectionChange. The row is
+// inside the tree's shadow root, so use the composed click path.
+el("tree").addEventListener("click", (event) => {
+  if (!narrow.matches) return
+  const current = event.composedPath().some(
+    (node) =>
+      node instanceof HTMLElement && node.dataset.itemType === "file" && node.dataset.itemPath === state?.path,
+  )
+  if (current) collapse(true)
+})
 function updateTree(page: ReviewPage) {
   if (!tree || JSON.stringify(state?.files) !== JSON.stringify(page.files)) {
     const files = new Map(page.files.map((f) => [f.path, f]))
@@ -87,19 +101,40 @@ function updateTree(page: ReviewPage) {
       initialExpansion: "open",
       stickyFolders: true,
       search: false,
+      getRowAttributes: (row) => {
+        const file = files.get(row.path)
+        if (file && String(file.additions).length + String(file.deletions).length > 6)
+          return { "data-large-counts": "true" }
+      },
+      // Trees owns both the scrolling viewport and the per-row trees-label
+      // container. Use the space left after indentation, not the rail width.
+      unsafeCSS: `
+        [data-file-tree-virtualized-scroll] { overscroll-behavior: contain; }
+        [data-item-section="spacing"] { max-width: 30%; overflow: hidden; }
+        [data-item-section="decoration"] { flex: 1 0 auto; }
+        [data-item-section="decoration"] > span { gap: 3px; }
+        @container trees-label (width < 9em) {
+          [data-item-section="decoration"] > span > :nth-last-child(-n+2) { display: none; }
+        }
+        @container trees-label (width < 15em) {
+          [data-large-counts] [data-item-section="decoration"] > span > :nth-last-child(-n+2) { display: none; }
+        }
+        @media (hover: none) {
+          [data-type="item"]:hover:not([data-item-selected="true"]) { background: var(--trees-bg); }
+        }
+      `,
       renderRowDecoration: ({ item }) => {
         const file = files.get(item.path)
         if (!file) return null
+        const summary =
+          (file.reviewed ? "Reviewed, " : "") + file.additions + " additions, " + file.deletions + " deletions"
         return {
-          text:
-            (file.reviewed ? "Reviewed, " : "") +
-            file.additions +
-            " additions, " +
-            file.deletions +
-            " deletions",
+          text: summary,
+          title: summary,
           parts: [
-            { text: (file.reviewed ? "✓ " : "") + "+" + file.additions, color: "#087058" },
-            { text: " −" + file.deletions, color: "#ac4140" },
+            ...(file.reviewed ? [{ text: "✓", color: "var(--accent)" }] : []),
+            { text: "+" + file.additions, color: "var(--accent)" },
+            { text: "−" + file.deletions, color: "#ac4140" },
           ],
         }
       },
@@ -149,6 +184,9 @@ function options() {
 }
 const code = new CodeView({
   ...options(),
+  onSearchStateChange(search) {
+    if (search && narrow.matches) collapse(true)
+  },
   renderCustomHeader(_, { item }) {
     if (item.type !== "diff") return
     const section = Number(item.id)
@@ -231,6 +269,7 @@ function render(page: ReviewPage) {
       ? "No matching sections"
       : "Patch unavailable or binary. Open the file on GitHub."
     el("find").hidden = items.length === 0
+    if (!items.length) code.closeSearch()
     code.setItems(items)
     code.render()
   }

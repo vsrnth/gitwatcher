@@ -19,10 +19,10 @@ const fixture = {
   ],
 }
 
-async function openViewer(t) {
+async function openViewer(t, hasTouch = false) {
   const browser = await webkit.launch()
   t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 820, height: 420 } })
+  const p = await browser.newPage({ hasTouch, viewport: { width: 820, height: 420 } })
   p.setDefaultTimeout(4000)
   const errors = []
   p.on("pageerror", (e) => errors.push(e.message))
@@ -208,4 +208,69 @@ test("the divider follows arrow keys and dragging in both directions", async (t)
     await p.mouse.up()
     assert.equal(await width(), start + sign * 24)
   }
+})
+
+test("touch controls release their highlights and narrow overlays are exclusive", async (t) => {
+  const { p, render, last } = await openViewer(t, true)
+  await render(fixture)
+  const background = (selector) => p.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor)
+  assert.equal(await p.evaluate(() => matchMedia("(hover: hover)").matches), false)
+  const divider = await background("#divider")
+  await p.tap("#divider")
+  assert.equal(await background("#divider"), divider)
+  await p.setViewportSize({ width: 320, height: 380 })
+  const tree = p.locator("#tree")
+  const search = p.locator("input").first()
+  await tree.waitFor({ state: "hidden" })
+  const normal = await background("#toggle")
+  await p.tap("#find")
+  await search.fill("abc")
+  await p.tap("#toggle")
+  await search.waitFor({ state: "hidden" })
+  await tree.waitFor()
+  assert.equal(await background("#toggle"), normal)
+  await p.getByText("drafts.ts", { exact: true }).tap()
+  await tree.waitFor({ state: "hidden" })
+  assert.equal((await last()).type, "rendered")
+  await p.tap("#toggle")
+  await p.tap("#find")
+  await search.waitFor()
+  await tree.waitFor({ state: "hidden" })
+  await p.tap("#toggle")
+  await p.getByText("store.ts", { exact: true }).tap()
+  await tree.waitFor({ state: "hidden" })
+  assert.equal((await last()).path, "src/store.ts")
+})
+
+test("a narrow tree keeps reviewed markers and hides counts as a pair", async (t) => {
+  const { p, render } = await openViewer(t)
+  await render({
+    ...fixture,
+    files: [
+      { ...fixture.files[0], additions: 123, deletions: 456, reviewed: true },
+      { ...fixture.files[1], additions: 123456, deletions: 789012 },
+      ...Array.from({ length: 60 }, (_, n) => ({ ...fixture.files[1], path: "src/utility" + n + ".ts" })),
+    ],
+  })
+  const scroll = p.locator("[data-file-tree-virtualized-scroll]")
+  assert.equal(await scroll.evaluate((el) => el.scrollHeight > el.clientHeight), true)
+  for (const viewport of [scroll, p.locator("#tree"), p.locator("#diff")]) {
+    assert.equal(await viewport.evaluate((el) => getComputedStyle(el).overscrollBehaviorY), "contain")
+  }
+  const row = p.locator('[data-item-path="src/drafts.ts"]')
+  const parts = row.locator('[data-item-section="decoration"] > span > span:visible')
+  assert.deepEqual(await parts.allTextContents(), ["✓", "+123", "−456"])
+  const large = p.locator(
+    '[data-item-path="src/store.ts"] [data-item-section="decoration"] > span > span:visible',
+  )
+  assert.deepEqual(await large.allTextContents(), ["✓"])
+  await p.locator("#divider").focus()
+  for (let i = 0; i < 7; i++) await p.keyboard.press("ArrowLeft")
+  assert.equal(await p.locator("#divider").getAttribute("aria-valuenow"), "160")
+  assert.deepEqual(await parts.allTextContents(), ["✓"])
+  assert.match(await row.getAttribute("aria-label"), /Reviewed, 123 additions, 456 deletions/)
+  await p.setViewportSize({ width: 320, height: 380 })
+  await p.click("#toggle")
+  assert.deepEqual(await large.allTextContents(), ["✓", "+123456", "−789012"])
+  assert.deepEqual(await parts.allTextContents(), ["✓", "+123", "−456"])
 })
