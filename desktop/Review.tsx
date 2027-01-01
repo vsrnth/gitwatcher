@@ -1,0 +1,1264 @@
+import { suggestion } from "./suggestion"
+import { Source, Commits } from "./Source"
+import { TextView } from "nsh/base"
+import { View, Scroll, signal, List, computed } from "nsh"
+import { type Store, message } from "./store"
+import {
+  type FileChange,
+  type Action,
+  lines,
+  hunkKeys,
+  fileToken,
+  age,
+  acknowledge,
+  hasNew,
+  active,
+} from "./model"
+import { api, reviewActions, mergeActions } from "./github"
+import {
+  Button,
+  Label,
+  Field,
+  Pill,
+  ink,
+  muted,
+  edge,
+  accent,
+  soft,
+  pale,
+  danger,
+  row,
+  wrap,
+  pad,
+  rule,
+} from "./ui"
+
+function Markdown(p: { body: string; s: Store }) {
+  return (
+    <TextView
+      markdown={p.body}
+      selectable
+      options={{ html: false, images: false }}
+      styles={{ root: { color: ink, fontSize: 13 } }}
+      onLinkPress={(e) => p.s.open(e.url)}
+    />
+  )
+}
+export function Confirm(props: { s: Store }) {
+  const s = props.s
+  const job = () => s.preview()!
+  const a = job().action,
+    review = reviewActions.includes(a),
+    merge = mergeActions.includes(a)
+  const body = signal(job().body),
+    title = signal(job().title || "")
+  const metadata = ["Labels", "Assignees", "Milestone"].includes(a),
+    reviewers = a === "Request review" || a === "Remove reviewers"
+  const edit =
+    ["Comment", "Reply", "Edit PR", "Edit issue"].includes(a) || review || metadata || reviewers
+  const required =
+    ["Comment", "Reply", "Request review", "Remove reviewers", "Request changes"].includes(a) ||
+    (a === "Submit review" && !job().drafts?.length)
+  const ok = () =>
+    !s.sending() &&
+    (!required || body().trim()) &&
+    (a !== "Milestone" || !body() || /^[1-9]\d*$/.test(body())) &&
+    (!["Edit issue", "Edit PR"].includes(a) || title().trim())
+  function send() {
+    if (!ok()) return
+    void s.submit({ ...job(), body: body(), title: title() })
+  }
+  return (
+    <View
+      style={{ ...pad, gap: 12, backgroundColor: "#f6faf8", borderTopColor: edge, borderTopWidth: 1 }}
+    >
+      <View style={row}>
+        <Label strong size={15} fill text={a + " · " + job().key} />
+        <Button label="Cancel" on={() => s.preview.set(null)} />
+      </View>
+      <If when={job().change}>
+        {(c) => (
+          <Scroll style={{ maxHeight: 160 }} contentStyle={{ gap: 6 }}>
+            <Label strong text={"Commit to " + job().branch + " · " + job().head?.slice(0, 9)} />
+            <Label text={c().path + "  L" + c().start + "–" + c().end} />
+            <Label
+              code
+              color={danger}
+              text={c()
+                .before.map((v) => "− " + v)
+                .join("\n")}
+            />
+            <Label
+              code
+              color={accent}
+              text={
+                c().after
+                  ? c()
+                      .after.split("\n")
+                      .map((v) => "+ " + v)
+                      .join("\n")
+                  : "Delete selected lines"
+              }
+            />
+          </Scroll>
+        )}
+      </If>
+      <If when={merge || review}>
+        <Label
+          color={muted}
+          text={
+            "Commit " +
+            job().head?.slice(0, 9) +
+            (review
+              ? "   ·   " + (job().drafts?.length || 0) + " inline comments"
+              : "   ·   This will merge into " + s.detail()?.base)
+          }
+        />
+      </If>
+      <If when={a === "Edit PR" || a === "Edit issue"}>
+        <Field value={title()} change={title.set} placeholder="Title" />
+      </If>
+      <If when={metadata}>
+        <Label
+          color={muted}
+          text={
+            "Replace current " +
+            a.toLowerCase() +
+            ". Leave empty to clear. " +
+            (a === "Labels"
+              ? "Use one label per line."
+              : a === "Milestone"
+                ? "Enter the milestone number."
+                : "Separate usernames with commas.")
+          }
+        />
+      </If>
+      <If when={a === "Auto-merge stack"}>
+        <Label
+          color={danger}
+          strong
+          text={
+            "Enable " +
+            job().target +
+            " auto-merge for this PR AND all eligible PRs below it. GitHub can merge them without another confirmation."
+          }
+        />
+        <Scroll style={{ maxHeight: 110 }}>
+          <Each of={job().stack}>
+            {(v) => <Label code text={v().split("@")[0] + " · " + v().split("@")[1].slice(0, 10)} />}
+          </Each>
+        </Scroll>
+      </If>
+      <If when={a === "Enable auto-merge" || a === "Join queue"}>
+        <Label
+          color={danger}
+          text={
+            "This may merge automatically when ready. " +
+            (job().target || "") +
+            " · " +
+            job().head?.slice(0, 9)
+          }
+        />
+      </If>
+      <If when={edit}>
+        <Field
+          id="action-body"
+          multi={!reviewers && a !== "Milestone"}
+          value={body()}
+          change={body.set}
+          placeholder={
+            reviewers
+              ? "GitHub usernames or team/slug, separated by commas"
+              : metadata
+                ? a
+                : review
+                  ? "Review summary"
+                  : "Write a message…"
+          }
+        />
+      </If>
+      <If when={!edit && !merge}>
+        <Label text={"Confirm this action on GitHub as @" + s.login() + "."} />
+      </If>
+      <View style={row}>
+        <Label
+          fill
+          size={12}
+          color={muted}
+          text={s.demo ? "Demo only · no GitHub writes" : "Using @" + s.login()}
+        />
+        <Button
+          primary
+          red={a.startsWith("Close") || a === "Request changes" || (metadata && !body().trim())}
+          disabled={!ok()}
+          id="confirm"
+          label={"Confirm " + a.toLowerCase()}
+          on={send}
+        />
+      </View>
+    </View>
+  )
+}
+function Discussion(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked,
+    filter = signal("All")
+  const original = signal(""),
+    focus = signal(""),
+    preview = signal(false)
+  const events = () =>
+    i().feedback.filter((e) =>
+      focus()
+        ? e.id === focus()
+        : filter() === "All" ||
+          (filter() === "New" ? i().pending.includes(e.id) : !!e.root && !e.resolved),
+    )
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ ...row, paddingHorizontal: 16, paddingVertical: 8 }}>
+        <Each of={["All", "New", "Unresolved"]}>
+          {(f) => (
+            <Button
+              small
+              label={f()}
+              active={filter() === f()}
+              on={() => {
+                focus.set("")
+                filter.set(f())
+              }}
+            />
+          )}
+        </Each>
+        <If when={i().pending.length}>
+          <Each of={[-1, 1]}>
+            {(step) => (
+              <Button
+                small
+                label={step() === 1 ? "Next new" : "Previous"}
+                on={() => {
+                  const ids = i()
+                    .feedback.filter((e) => i().pending.includes(e.id))
+                    .map((e) => e.id)
+                  if (!ids.length) return
+                  const n = ids.indexOf(focus())
+                  focus.set(
+                    ids[
+                      n < 0 ? (step() > 0 ? 0 : ids.length - 1) : (n + step() + ids.length) % ids.length
+                    ],
+                  )
+                  filter.set("New")
+                }}
+              />
+            )}
+          </Each>
+        </If>
+      </View>
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 20, paddingBottom: 22, gap: 4 }}>
+        <If when={filter() === "All" && (s.detail()?.body || i().description)}>
+          <View style={{ ...rule, paddingBottom: 14, gap: 7 }}>
+            <Label text="Description" strong />
+            <View selectable>
+              <Markdown s={s} body={s.detail()?.body || i().description || ""} />
+            </View>
+          </View>
+        </If>
+        <If when={!events().length && !s.loading()}>
+          <Label
+            color={muted}
+            text={i().number ? "No matching feedback." : "Open GitHub to view this notification."}
+          />
+        </If>
+        <Each of={events()}>
+          {(e) => (
+            <View style={{ ...rule, paddingVertical: 13, gap: 8 }}>
+              <View style={wrap}>
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 13,
+                    backgroundColor: soft,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Label text={e().who.slice(0, 2).toUpperCase()} size={11} strong color={accent} />
+                </View>
+                <Label strong text={e().who} />
+                <Label text={e().kind + "  ·  " + age(e().time, s.now())} color={muted} size={12} />
+                <If when={i().pending.includes(e().id)}>
+                  <Pill text="New" />
+                </If>
+                <If when={e().resolved}>
+                  <Pill text="Resolved" />
+                </If>
+                <If when={e().outdated}>
+                  <Pill text="Outdated" bad />
+                </If>
+              </View>
+              <If when={e().path}>
+                <Label
+                  text={(e().path || "") + (e().line ? "   L" + e().line : "")}
+                  size={12}
+                  code
+                  color={accent}
+                />
+              </If>
+              <If when={e().original}>
+                <View style={row}>
+                  <Button
+                    small
+                    label={original() === e().id ? "Hide original" : "Show original"}
+                    on={() => original.set(original() === e().id ? "" : e().id)}
+                  />
+                </View>
+                <If when={original() === e().id}>
+                  <View selectable style={{ padding: 9, backgroundColor: pale }}>
+                    <Label code text={e().original || ""} size={12} />
+                  </View>
+                </If>
+              </If>
+              <If when={e().body}>
+                <View selectable>
+                  <Markdown s={s} body={e().body} />
+                </View>
+              </If>
+              <View style={wrap}>
+                <If
+                  when={
+                    s.detail()?.state === "open" &&
+                    s.detail()?.localBranch &&
+                    suggestion(e(), s.detail()?.head)
+                  }
+                >
+                  <Button
+                    small
+                    label="Apply suggestion"
+                    on={() => {
+                      if (s.preview()) return
+                      const change = suggestion(e(), s.detail()?.head)
+                      if (!change) return
+                      s.draft("Commit suggestion")
+                      s.preview.set({ ...s.preview()!, change, branch: s.detail()?.localBranch })
+                    }}
+                  />
+                </If>
+                <If when={e().root}>
+                  <Button small label="Reply" on={() => s.draft("Reply", "", String(e().root))} />
+                </If>
+                <If when={e().thread}>
+                  <Button
+                    small
+                    label={e().resolved ? "Reopen thread" : "Resolve"}
+                    on={() => s.draft(e().resolved ? "Reopen thread" : "Resolve", "", e().thread)}
+                  />
+                </If>
+                <If when={i().pending.includes(e().id)}>
+                  <Button
+                    small
+                    label="Seen"
+                    on={() => {
+                      focus.set("")
+                      i().pending = i().pending.filter((id) => id !== e().id)
+                      if (!i().pending.length) i().unread = false
+                      s.touch()
+                    }}
+                  />
+                </If>
+                <Button small label="Permalink ↗" on={() => s.open(e().url)} />
+              </View>
+            </View>
+          )}
+        </Each>
+      </Scroll>
+      <If when={i().number > 0}>
+        <View style={{ ...pad, gap: 8, borderTopWidth: 1, borderTopColor: edge }}>
+          <If
+            when={preview()}
+            else={
+              <Field
+                id="comment"
+                multi
+                value={i().note || ""}
+                change={(v) => {
+                  i().note = v
+                  s.touch()
+                }}
+                placeholder="Leave a comment…"
+              />
+            }
+          >
+            <Scroll style={{ maxHeight: 110 }}>
+              <Markdown s={s} body={i().note || ""} />
+            </Scroll>
+          </If>
+          <View style={row}>
+            <Button
+              small
+              label={preview() ? "Write" : "Preview"}
+              disabled={!preview() && !i().note}
+              on={() => preview.set(!preview())}
+            />
+            <Label fill size={11} color={muted} text={i().note ? "Draft · local only" : ""} />
+            <Button
+              primary
+              label="Comment"
+              disabled={!i().note?.trim()}
+              on={() => s.draft("Comment", i().note)}
+            />
+          </View>
+        </View>
+      </If>
+    </View>
+  )
+}
+function Changes(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked,
+    filter = signal(""),
+    unreviewed = signal(false),
+    onlyReviewed = signal(false),
+    suggest = signal(false),
+    start = signal(""),
+    line = signal(0),
+    side = signal<"LEFT" | "RIGHT">("RIGHT"),
+    note = signal(""),
+    find = signal("")
+  const comparison = signal<{ base: string; head: string; files: FileChange[] } | null>(null),
+    comparing = signal(false)
+  const incremental = () => !!comparison() && comparison()?.head === s.detail()?.head
+  const files = () => (incremental() ? comparison()!.files : s.detail()?.files || []),
+    file = () => files()[s.file()]
+  async function compare() {
+    if (comparing()) return
+    if (incremental()) {
+      comparison.set(null)
+      changeFile(0)
+      return
+    }
+    const item = i(),
+      head = s.detail()?.head,
+      base = item.seenHead
+    if (!head || !base) return
+    comparing.set(true)
+    try {
+      const result = await api("repos/" + item.repo + "/compare/" + base + "..." + head + "?per_page=1")
+      if (s.picked() !== item || s.detail()?.head !== head) return
+      if (result.data.merge_base_commit?.sha !== base)
+        throw Error("History changed. Compare the full PR after a rebase.")
+      if (!result.data.files?.length) throw Error("No files changed since Done.")
+      comparison.set({ head, base, files: result.data.files })
+      changeFile(0)
+      filter.set("")
+      unreviewed.set(false)
+      onlyReviewed.set(false)
+    } catch (e) {
+      s.flash(message(e))
+    } finally {
+      comparing.set(false)
+    }
+  }
+  const checked = (n: number) => {
+    if (incremental()) return false
+    const f = files()[n]
+    return !!f && i().viewed?.[f.filename] === fileToken(f)
+  }
+  const visible = () =>
+    files()
+      .map((_, k) => k)
+      .filter(
+        (k) =>
+          (!unreviewed() || !checked(k)) &&
+          (!onlyReviewed() ||
+            checked(k) ||
+            hunkKeys(files()[k].patch || "").some((h) =>
+              i().sections?.[files()[k].filename]?.includes(h),
+            )) &&
+          (files()[k].filename.toLowerCase().includes(filter().toLowerCase()) ||
+            files()[k].patch?.toLowerCase().includes(filter().toLowerCase())),
+      )
+  const hunks = computed(() => hunkKeys(file()?.patch || ""))
+  const reviewed = (section: number) =>
+    !incremental() &&
+    !!file() &&
+    (checked(s.file()) || !!i().sections?.[file().filename]?.includes(hunks()[section]))
+  const diff = computed(() =>
+    lines(file()?.patch || "").filter(
+      (l) =>
+        (!onlyReviewed() || reviewed(l.section)) &&
+        (!unreviewed() || !reviewed(l.section)) &&
+        l.text.toLowerCase().includes(find().toLowerCase()),
+    ),
+  )
+  function markHunk(section: number) {
+    const f = file(),
+      sections = (i().sections ??= {}),
+      viewed = (i().viewed ??= {})
+    const set = new Set(checked(s.file()) ? hunks() : sections[f.filename])
+    if (reviewed(section)) set.delete(hunks()[section])
+    else set.add(hunks()[section])
+    sections[f.filename] = hunks().filter((h) => set.has(h))
+    if (sections[f.filename].length === hunks().length) viewed[f.filename] = fileToken(f)
+    else delete viewed[f.filename]
+    s.touch()
+    if (unreviewed() && checked(s.file()) && visible().length) changeFile(visible()[0])
+  }
+  const comments = () => i().feedback.filter((e) => !!e.path && e.path === file()?.filename)
+  const showThreads = signal(false),
+    source = signal("")
+  function changeFile(k: number) {
+    s.file.set(k)
+    start.set("")
+    suggest.set(false)
+    line.set(0)
+    note.set("")
+    find.set("")
+  }
+  function mark() {
+    const f = file(),
+      v = (i().viewed ??= {})
+    const sections = (i().sections ??= {})
+    if (checked(s.file())) {
+      delete v[f.filename]
+      delete sections[f.filename]
+    } else {
+      v[f.filename] = fileToken(f)
+      sections[f.filename] = hunks()
+    }
+    s.touch()
+    if (unreviewed() && visible().length) changeFile(visible()[0])
+  }
+  const rangeStart = () => Number(start() || line())
+  const selectedLines = () =>
+    lines(file()?.patch || "").filter((l) => {
+      const n = side() === "LEFT" ? l.old : l.next
+      return n && n >= rangeStart() && n <= line()
+    })
+  const validRange = () => {
+    const ls = selectedLines()
+    return (
+      Number.isSafeInteger(rangeStart()) &&
+      rangeStart() > 0 &&
+      ls.length === line() - rangeStart() + 1 &&
+      !!ls.length &&
+      ls[0].section === ls[ls.length - 1].section
+    )
+  }
+  function add() {
+    if (!validRange()) return
+    const index = s.moving()
+    const draft = {
+      path: file().filename,
+      line: line(),
+      side: side(),
+      body: suggest() ? "```suggestion\n" + note() + "\n```" : note(),
+      ...(rangeStart() !== line() ? { start: rangeStart() } : {}),
+      commit: s.detail()!.head,
+    }
+    if (index === null) i().drafts.push(draft)
+    else i().drafts.splice(index, 1, draft)
+    s.moving.set(null)
+    start.set("")
+    suggest.set(false)
+    s.touch()
+    line.set(0)
+    note.set("")
+    s.flash(index === null ? "Draft added to Review" : "Draft repositioned")
+  }
+  return (
+    <View style={{ flex: 1 }}>
+      <If when={source()}>{(path) => <Source s={s} filename={path()} close={() => source.set("")} />}</If>
+      <If when={!source()}>
+        <View style={{ ...row, ...pad }}>
+          <Field
+            fill
+            placeholder="Files or patch text"
+            value={filter()}
+            change={(v) => {
+              filter.set(v)
+              if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+            }}
+          />
+          <Button
+            disabled={incremental()}
+            active={onlyReviewed()}
+            label="Reviewed"
+            on={() => {
+              onlyReviewed.set(!onlyReviewed())
+              unreviewed.set(false)
+              if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+            }}
+          />
+          <Button
+            disabled={incremental()}
+            active={unreviewed()}
+            label="Unreviewed"
+            on={() => {
+              onlyReviewed.set(false)
+              unreviewed.set(!unreviewed())
+              if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+            }}
+          />
+          <If when={i().seenHead && i().seenHead !== s.detail()?.head}>
+            <Button
+              active={incremental()}
+              disabled={comparing()}
+              label={comparing() ? "Comparing…" : incremental() ? "Full PR" : "Since Done"}
+              on={compare}
+            />
+          </If>
+          <If when={!incremental()}>
+            <Label
+              size={12}
+              text={files().filter((_, k) => checked(k)).length + " / " + files().length + " reviewed"}
+              color={muted}
+            />
+          </If>
+        </View>
+        <If
+          when={
+            s.diffReady() &&
+            (incremental() ? files().length >= 300 : files().length !== s.detail()?.count)
+          }
+        >
+          <Label
+            color={danger}
+            text="Partial file list from GitHub. Check the full PR before approving."
+          />
+        </If>
+        <Scroll
+          style={{ maxHeight: 130, ...rule }}
+          contentStyle={{ paddingHorizontal: 14, paddingBottom: 6 }}
+        >
+          <Each of={visible()}>
+            {(k) => (
+              <View
+                role="button"
+                onPress={() => changeFile(k())}
+                hoverStyle={{ backgroundColor: pale }}
+                style={{
+                  ...row,
+                  backgroundColor: s.file() === k() ? soft : "#ffffff",
+                  padding: 6,
+                  borderRadius: 4,
+                }}
+              >
+                <Label text={checked(k()) ? "✓" : "·"} color={accent} />
+                <Label code fill text={files()[k()]?.filename || ""} size={12} />
+                <Label text={"+" + files()[k()]?.additions} color={accent} />
+                <Label text={"−" + files()[k()]?.deletions} color={danger} />
+              </View>
+            )}
+          </Each>
+          <If when={!visible().length && !s.loading()}>
+            <Label color={muted} text="No matching files" />
+          </If>
+        </Scroll>
+        <If when={file() && visible().includes(s.file())}>
+          <View style={{ ...row, ...pad }}>
+            <If when={file()?.status !== "removed"}>
+              <Button label="Full file" on={() => source.set(file().filename)} />
+            </If>
+            <Field fill placeholder="Search this patch" value={find()} change={find.set} />
+            <If when={comments().length > 0}>
+              <Button
+                label={"Threads " + comments().length}
+                active={showThreads()}
+                on={() => showThreads.set(!showThreads())}
+              />
+            </If>
+            <If when={!incremental()}>
+              <Button label={checked(s.file()) ? "Unmark file" : "Mark reviewed"} on={mark} />
+            </If>
+          </View>
+          <If when={showThreads() && comments().length > 0}>
+            <Scroll style={{ maxHeight: 145, ...rule }} contentStyle={{ ...pad, gap: 8 }}>
+              <Each of={comments()}>
+                {(e) => (
+                  <View style={{ gap: 4 }}>
+                    <View style={wrap}>
+                      <Label strong text={"L" + e().line + "   " + e().who} />
+                      <If when={e().outdated}>
+                        <Pill text="Outdated" bad />
+                      </If>
+                      <Button small label="Reply" on={() => s.draft("Reply", "", String(e().root))} />
+                      <If when={e().thread}>
+                        <Button
+                          small
+                          label={e().resolved ? "Reopen thread" : "Resolve"}
+                          on={() => s.draft(e().resolved ? "Reopen thread" : "Resolve", "", e().thread)}
+                        />
+                      </If>
+                    </View>
+                    <Markdown s={s} body={e().body} />
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </If>
+          <If when={!file()?.patch}>
+            <Label text="Patch unavailable or binary. Open the file on GitHub." color={muted} />
+          </If>
+          <List each={diff()} estimatedItemSize={23} style={{ flex: 1 }}>
+            {(l) => (
+              <View
+                onPress={() => {
+                  if (!incremental() && (l().next || l().old)) {
+                    if (s.moving() !== null) note.set(i().drafts[s.moving()!]?.body || "")
+                    start.set("")
+                    suggest.set(false)
+                    line.set(l().next || l().old)
+                    side.set(l().next ? "RIGHT" : "LEFT")
+                  }
+                }}
+                hoverStyle={{ backgroundColor: "#dbeafa" }}
+                style={{
+                  ...row,
+                  gap: 6,
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  backgroundColor: l().text.startsWith("+")
+                    ? "#e3f7eb"
+                    : l().text.startsWith("-")
+                      ? "#ffebe9"
+                      : l().text.startsWith("@@")
+                        ? "#eaf2fc"
+                        : "#ffffff",
+                }}
+              >
+                <View style={{ width: 35 }}>
+                  <Label code color={muted} size={11} text={String(l().old || "")} />
+                </View>
+                <View style={{ width: 35 }}>
+                  <Label code color={muted} size={11} text={String(l().next || "")} />
+                </View>
+                <Label fill code size={12} text={l().text || " "} />
+                <If when={!incremental() && l().text.startsWith("@@")}>
+                  <Button
+                    small
+                    label={reviewed(l().section) ? "Unmark section" : "Review section"}
+                    on={() => markHunk(l().section)}
+                  />
+                </If>
+              </View>
+            )}
+          </List>
+          <If
+            when={line() !== 0}
+            else={
+              <View style={pad}>
+                <Label
+                  text={
+                    incremental()
+                      ? "Read-only comparison. Switch to Full PR to comment."
+                      : s.moving() !== null
+                        ? "Select the new line for this draft. The original stays until you confirm."
+                        : "Choose a line to start a review comment."
+                  }
+                  size={12}
+                  color={muted}
+                />
+              </View>
+            }
+          >
+            <View style={{ ...pad, gap: 6 }}>
+              <View style={row}>
+                <Field
+                  id="start-line"
+                  fill
+                  placeholder={"From line " + line()}
+                  value={start()}
+                  change={start.set}
+                />
+                <Label strong text={"to " + line() + " · " + side().toLowerCase()} />
+                <If when={side() === "RIGHT" && s.moving() === null}>
+                  <Button
+                    label={suggest() ? "Plain comment" : "Suggest edit"}
+                    disabled={!validRange()}
+                    active={suggest()}
+                    on={() => {
+                      suggest.set(!suggest())
+                      note.set(
+                        suggest()
+                          ? selectedLines()
+                              .map((l) => l.text.slice(1))
+                              .join("\n")
+                          : "",
+                      )
+                    }}
+                  />
+                </If>
+              </View>
+              <If when={!validRange()}>
+                <Label
+                  color={danger}
+                  text="Select a continuous range on the same side of this section."
+                />
+              </If>
+              <Field
+                multi
+                value={note()}
+                change={note.set}
+                placeholder="Comment on this line…"
+                id="inline"
+              />
+              <View style={row}>
+                <Button
+                  label={s.moving() !== null ? "Move draft" : "Add to review"}
+                  primary
+                  disabled={!validRange() || (!suggest() && !note().trim())}
+                  on={add}
+                />
+                <Button
+                  label="Cancel"
+                  on={() => {
+                    line.set(0)
+                    s.moving.set(null)
+                    note.set("")
+                    suggest.set(false)
+                  }}
+                />
+              </View>
+            </View>
+          </If>
+        </If>
+      </If>
+    </View>
+  )
+}
+function Review(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked,
+    d = s.detail
+  const editing = signal(-1),
+    body = signal("")
+  const stale = () => i().drafts.some((x) => x.commit !== d()?.head)
+  return (
+    <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 14 }}>
+      <Label
+        color={muted}
+        text={
+          new Set(
+            i()
+              .feedback.filter((e) => e.thread && !e.resolved)
+              .map((e) => e.thread),
+          ).size + " unresolved threads"
+        }
+      />
+      <Label strong size={15} text={"Pending comments · " + i().drafts.length} />
+      <Each of={i().drafts}>
+        {(c, k) => (
+          <View style={{ ...rule, gap: 8, paddingBottom: 10 }}>
+            <Label
+              code
+              text={c().path + "  L" + (c().start ? c().start + "–" : "") + c().line}
+              color={accent}
+            />
+            <If when={editing() === k()} else={<Label text={c().body} />}>
+              <Field
+                id="edit-draft"
+                multi
+                value={body()}
+                change={body.set}
+                placeholder="Review comment"
+              />
+            </If>
+            <View style={row}>
+              <Button
+                small
+                label={editing() === k() ? "Save draft" : "Edit draft"}
+                disabled={editing() === k() && !body().trim()}
+                on={() => {
+                  if (editing() === k()) {
+                    i().drafts[k()] = { ...c(), body: body() }
+                    editing.set(-1)
+                    s.touch()
+                  } else {
+                    editing.set(k())
+                    body.set(c().body)
+                  }
+                }}
+              />
+              <Button
+                small
+                label="Reposition"
+                on={() => {
+                  s.moving.set(k())
+                  s.file.set(Math.max(0, d()?.files.findIndex((f) => f.filename === c().path) ?? 0))
+                  s.switchTab("Changes")
+                }}
+              />
+              <Button
+                small
+                red
+                label="Remove"
+                on={() => {
+                  editing.set(-1)
+                  s.moving.set(null)
+                  i().drafts.splice(k(), 1)
+                  s.touch()
+                }}
+              />
+            </View>
+          </View>
+        )}
+      </Each>
+      <If when={stale()}>
+        <Label
+          color={danger}
+          text="Code changed. Reposition outdated drafts on the current commit before submitting."
+        />
+      </If>
+      <Field
+        id="summary"
+        multi
+        placeholder="Review summary…"
+        value={i().summary || ""}
+        change={(v) => {
+          i().summary = v
+          s.touch()
+        }}
+      />
+      <View style={wrap}>
+        <Each of={["Submit review", "Approve", "Request changes"] as Action[]}>
+          {(a) => (
+            <Button
+              label={a()}
+              primary={a() === "Approve"}
+              disabled={
+                editing() !== -1 ||
+                stale() ||
+                d()?.state !== "open" ||
+                (a() !== "Submit review" && s.login() === d()?.author)
+              }
+              on={() => s.draft(a(), i().summary)}
+            />
+          )}
+        </Each>
+      </View>
+      <If when={d()?.stack?.length}>
+        <Label strong text="PR stack" />
+        <View style={wrap}>
+          <Each of={d()?.stack}>
+            {(entry) => (
+              <Button label={entry().split("@")[0]} on={() => s.find(i().repo + entry().split("@")[0])} />
+            )}
+          </Each>
+        </View>
+      </If>
+      <Label text={"Reviewers · " + (d()?.reviewers.join(", ") || "None requested")} color={muted} />
+      <View style={wrap}>
+        <If when={d()?.state === "open"}>
+          <If when={d()?.reviewers.length}>
+            <Button label="Remove reviewers" on={() => s.draft("Remove reviewers")} />
+          </If>
+          <If when={d()?.updateBranch}>
+            <Button label="Update branch" on={() => s.draft("Update branch")} />
+          </If>
+          <Button label="Request review" on={() => s.draft("Request review")} />
+          <Button
+            label={d()?.draft ? "Ready for review" : "Convert to draft"}
+            on={() => s.draft(d()?.draft ? "Ready for review" : "Convert to draft")}
+          />
+          <Button label="Edit PR" on={() => s.draft("Edit PR", d()?.body)} />
+          <Button red label="Close PR" on={() => s.draft("Close PR")} />
+        </If>
+        <If when={d()?.state === "closed"}>
+          <Button label="Reopen PR" on={() => s.draft("Reopen PR")} />
+        </If>
+      </View>
+      <If when={d()?.state === "open" && !d()?.draft}>
+        <Label strong size={15} text={"Merge into " + d()?.base} />
+        <Label
+          text={[d()?.mergeable, d()?.decision, d()?.checks].filter(Boolean).join("  ·  ")}
+          color={muted}
+        />
+        <View style={wrap}>
+          <If
+            when={d()?.queue || d()?.queued}
+            else={
+              <Each of={d()?.methods || mergeActions}>
+                {(a) => <Button label={a()} on={() => s.draft(a() as Action)} />}
+              </Each>
+            }
+          >
+            <Button
+              primary
+              label={d()?.queued ? "Leave queue" : "Join queue"}
+              on={() => s.draft(d()?.queued ? "Leave queue" : "Join queue")}
+            />
+          </If>
+          <If when={d()?.auto && d()?.stack?.length}>
+            <Each of={d()?.methods || mergeActions}>
+              {(m) => <Button label={"Stack · " + m()} on={() => s.draft("Auto-merge stack", "", m())} />}
+            </Each>
+          </If>
+          <If when={d()?.disableAuto}>
+            <Button label="Disable auto-merge" on={() => s.draft("Disable auto-merge")} />
+          </If>
+          <If when={d()?.auto}>
+            <Each of={d()?.methods || mergeActions}>
+              {(method) => (
+                <Button
+                  label={"Auto · " + method()}
+                  on={() => s.draft("Enable auto-merge", "", method())}
+                />
+              )}
+            </Each>
+          </If>
+        </View>
+      </If>
+    </Scroll>
+  )
+}
+function Manage(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked
+  function local(fn: () => void) {
+    fn()
+    s.touch()
+  }
+  return (
+    <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 14 }}>
+      <If when={i().type === "Issue" && i().number}>
+        <View style={wrap}>
+          <Pill text={i().state || "Issue"} />
+          <Button
+            label="Edit issue"
+            disabled={!i().state}
+            on={() => s.draft("Edit issue", i().description)}
+          />
+          <Button
+            label={i().state === "closed" ? "Reopen issue" : "Close issue"}
+            disabled={!i().state}
+            on={() => s.draft(i().state === "closed" ? "Reopen issue" : "Close issue")}
+          />
+        </View>
+      </If>
+      <If when={i().meta}>
+        {(m) => (
+          <View style={{ gap: 8, ...rule, paddingBottom: 12 }}>
+            <View style={row}>
+              <Button label="Labels" on={() => s.draft("Labels", m().labels.join("\n"))} />
+              <Label fill text={m().labels.join(", ") || "None"} />
+            </View>
+            <View style={row}>
+              <Button label="Assignees" on={() => s.draft("Assignees", m().assignees.join(", "))} />
+              <Label fill text={m().assignees.join(", ") || "None"} />
+            </View>
+            <View style={row}>
+              <Button label="Milestone" on={() => s.draft("Milestone", String(m().milestone || ""))} />
+              <Label fill text={m().milestoneTitle || "None"} />
+            </View>
+          </View>
+        )}
+      </If>
+      <Label text="Local inbox" size={15} strong />
+      <View style={wrap}>
+        <Button
+          label={hasNew(i()) ? "Mark seen" : "Mark unread"}
+          on={() =>
+            local(() => {
+              if (hasNew(i())) acknowledge(i())
+              else {
+                i().unread = true
+                i().done = false
+              }
+            })
+          }
+        />
+        <Button
+          label={i().later ? "Move up" : "Later"}
+          on={() =>
+            local(() => {
+              i().later = !i().later
+              if (i().later) {
+                i().done = false
+                i().unread = true
+              }
+            })
+          }
+        />
+        <Button
+          label={i().saved ? "Unsave" : "Bookmark"}
+          on={() => local(() => (i().saved = !i().saved))}
+        />
+        <Button
+          label={i().pinned ? "Stop watching" : i().type === "Issue" ? "Watch issue" : "Watch PR"}
+          on={() => local(() => (i().pinned = !i().pinned))}
+        />
+        <Button
+          label={i().muted ? "Unmute locally" : "Mute locally"}
+          on={() => local(() => (i().muted = !i().muted))}
+        />
+      </View>
+      <Label text="Snooze" strong />
+      <View style={wrap}>
+        <Each of={[1, 4, 24, 168]}>
+          {(h) => (
+            <Button
+              label={h() === 168 ? "1 week" : h() + "h"}
+              on={() =>
+                local(() => {
+                  i().until = Date.now() + h() * 3600000
+                  i().unread = true
+                  i().done = false
+                  s.flash("Snoozed")
+                })
+              }
+            />
+          )}
+        </Each>
+        <If when={i().until}>
+          <Button label="Wake now" on={() => local(() => (i().until = 0))} />
+        </If>
+      </View>
+      <If when={i().tid} else={<Label color={muted} text="No matching GitHub notification thread." />}>
+        <Label
+          strong
+          text={
+            "GitHub notification · " + (i().githubMuted ? "Muted" : i().remoteUnread ? "Unread" : "Read")
+          }
+        />
+        <Label color={muted} text={"Reason · " + i().reason?.replaceAll("_", " ")} />
+        <View style={wrap}>
+          <Each
+            of={
+              [
+                "Read on GitHub",
+                "Done on GitHub",
+                "Subscribe",
+                "Unsubscribe",
+                "Mute",
+                "Unmute",
+              ] as Action[]
+            }
+          >
+            {(a) => <Button label={a()} on={() => s.draft(a())} />}
+          </Each>
+        </View>
+      </If>
+      <Label
+        text="Reading on GitHub keeps your local feedback queue. Done on GitHub also clears the displayed local updates."
+        color={muted}
+      />
+    </Scroll>
+  )
+}
+export function Reader(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked,
+    d = s.detail
+  const tabs = () =>
+    d() ? ["Discussion", "Changes", "Commits", "Checks", "Review", "Manage"] : ["Discussion", "Manage"]
+  return (
+    <View style={{ flex: 1, backgroundColor: "#ffffff" }}>
+      <View style={{ ...pad, gap: 10 }}>
+        <View style={row}>
+          <Label
+            fill
+            text={i().repo + (i().number ? "  #" + i().number : "")}
+            size={13}
+            color={muted}
+            strong
+          />
+          <If when={!s.tabs().includes(s.selection())}>
+            <Button small label="Keep tab" on={s.keep} />
+          </If>
+          <Button small label="‹" disabled={s.position() <= 0} on={() => s.goHistory(-1)} />
+          <Button
+            small
+            label="›"
+            disabled={s.position() >= s.history().length - 1}
+            on={() => s.goHistory(1)}
+          />
+          <Button small label="Reload" on={() => s.refresh(i())} />
+          <Button small label="GitHub ↗" on={() => s.open(i().url)} />
+          <Button
+            active={!!i().saved}
+            label={i().saved ? "Saved" : "Save"}
+            on={() => {
+              i().saved = !i().saved
+              s.touch()
+            }}
+          />
+          <Button primary label={i().done ? "Restore" : "Done"} on={() => s.done(i())} />
+        </View>
+        <Label text={i().title} strong size={20} lines={3} />
+        <If when={d()}>
+          <View style={wrap}>
+            <Pill text={d()?.draft ? "Draft" : d()?.state || ""} />
+            <Label text={"@" + d()?.author} strong size={12} />
+            <Label text={d()?.base + "  ←  " + d()?.branch} size={12} color={muted} lines={1} fill code />
+            <Pill text={d()?.checks || ""} bad={d()?.checks === "FAILURE"} />
+          </View>
+        </If>
+        <If when={i().seenHead && i().head !== i().seenHead}>
+          <Label color={accent} text="New commits since you marked this done" />
+        </If>
+      </View>
+      <View style={{ ...wrap, ...rule, paddingHorizontal: 14, paddingBottom: 8 }}>
+        <Each of={tabs()}>
+          {(t) => (
+            <Button
+              small
+              active={s.tab() === t()}
+              label={
+                t() +
+                (t() === "Changes"
+                  ? " " + d()?.count
+                  : t() === "Review" && i().drafts.length
+                    ? " " + i().drafts.length
+                    : "")
+              }
+              on={() => s.switchTab(t())}
+            />
+          )}
+        </Each>
+      </View>
+      <If when={s.loading() || s.outcome() || d()?.warning}>
+        <View style={{ padding: 10, backgroundColor: pale }}>
+          <Label
+            color={s.loading() ? accent : danger}
+            text={s.loading() || s.outcome() || d()?.warning || ""}
+          />
+        </View>
+      </If>
+      <If when={s.tab() === "Discussion"}>
+        <Discussion s={s} />
+      </If>
+      <If when={s.tab() === "Manage"}>
+        <Manage s={s} />
+      </If>
+      <If when={s.tab() === "Changes"}>
+        <Each of={[d()?.head || ""]}>{() => <Changes s={s} />}</Each>
+      </If>
+      <If when={s.tab() === "Review"}>
+        <Review s={s} />
+      </If>
+      <If when={s.tab() === "Commits"}>
+        <Commits s={s} />
+      </If>
+      <If when={s.tab() === "Checks"}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
+          <Label
+            text={[d()?.checks, d()?.decision, d()?.mergeable].filter(Boolean).join("  ·  ")}
+            strong
+          />
+          <Each of={d()?.checksList}>
+            {(c) => (
+              <View style={{ ...row, ...rule, paddingBottom: 10 }}>
+                <Label text={c().name} fill />
+                <Pill text={c().state} bad={c().state === "FAILURE"} />
+                <If when={c().url?.startsWith("https://github.com/")}>
+                  <Button small label="Details ↗" on={() => s.open(c().url!)} />
+                </If>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </If>
+      <Each of={s.preview() ? [s.preview()!.uid] : []}>{() => <Confirm s={s} />}</Each>
+    </View>
+  )
+}

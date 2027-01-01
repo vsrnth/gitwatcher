@@ -1,0 +1,17 @@
+{
+  "name": "LocalGit",
+  "id": "dev.localgit.desktop",
+  "version": "0.2.0",
+  "build": 2,
+  "singleInstance": true,
+  "appearance": "light",
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "notifications": true,
+    "clipboard": true,
+    "openUrl": { "schemes": ["https"] },
+    "process": { "execute": ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh", "gh"] },
+    "fs": { "read": ["${dataDir}"], "write": ["${dataDir}"] }
+  }
+}
