@@ -13,11 +13,11 @@ set -- "$work"/localgit_*.deb
 arch=$(dpkg-deb -f "$1" Architecture)
 version=$(dpkg-deb -f "$1" Version)
 
-# NSH only declares the runtime libraries. Include the GitHub client and
+# NSH only declares the runtime libraries. Include the GitHub client, WebKitGTK and
 # the glibc baseline of this release of NSH as installation dependencies.
 dpkg-deb -R "$1" "$work/package"
 sed -i -e '/^Depends:/s/libc6 (>= [^)]*)/libc6 (>= 2.39)/' \
-       -e '/^Depends:/s/$/, gh/' \
+       -e '/^Depends:/s/$/, gh, libwebkitgtk-6.0-4/' \
        -e 's/^Description:.*/Description: Desktop inbox for GitHub pull requests, issues and notifications/' \
        "$work/package/DEBIAN/control"
 dpkg-deb --root-owner-group -Zgzip -b "$work/package" "$out/$(basename "$1")"

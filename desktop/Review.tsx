@@ -1,3 +1,5 @@
+import { ReviewViewer } from "./ReviewViewer"
+import type { ReviewPage } from "./reviewPage"
 import { suggestion } from "./suggestion"
 import { Source, Commits } from "./Source"
 import { TextView } from "nsh/base"
@@ -470,6 +472,7 @@ function Changes(props: { s: Store }) {
     side = signal<"LEFT" | "RIGHT">("RIGHT"),
     note = signal(""),
     find = signal("")
+  const basic = signal(false)
   let patchList: import("nsh/types").ListRef | undefined
   const comparison = signal<{ base: string; head: string; files: FileChange[] } | null>(null),
     comparing = signal(false)
@@ -586,16 +589,23 @@ function Changes(props: { s: Store }) {
             : i().drafts[moving]?.body || ""),
     )
   }
-  function selectLine(l: ReturnType<typeof lines>[number]) {
+  function selectLine(
+    l: ReturnType<typeof lines>[number],
+    selectedSide: "LEFT" | "RIGHT" = l.next ? "RIGHT" : "LEFT",
+    first?: number,
+  ) {
     if (incremental() || !(l.next || l.old)) return
     invalidateReview(s)
-    line.set(l.next || l.old)
-    side.set(l.next ? "RIGHT" : "LEFT")
+    line.set(selectedSide === "RIGHT" ? l.next : l.old)
+    side.set(selectedSide)
+    if (first && first !== line()) s.editors.set(location() + ":start", String(first))
     start.set(s.editors.get(location() + ":start") || "")
     suggest.set(s.editors.get(location() + ":mode") === "suggestion")
     loadNote()
-    const index = diff().indexOf(l)
-    if (index >= 0) patchList?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
+    if (basic()) {
+      const index = diff().indexOf(l)
+      if (index >= 0) patchList?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
+    }
   }
   function clearNote() {
     s.editors.delete(noteKey())
@@ -639,6 +649,27 @@ function Changes(props: { s: Store }) {
       !!ls.length &&
       ls[0].section === ls[ls.length - 1].section
     )
+  }
+  function page(): ReviewPage {
+    const f = file()
+    const selected = line() && f && validRange() ? selectedLines().at(-1) : undefined
+    return {
+      files: visible().map((k) => {
+        const { filename, status, additions, deletions } = files()[k]
+        return { path: filename, status, additions, deletions, reviewed: checked(k) }
+      }),
+      path: f?.filename || "",
+      previous: f?.previous_filename,
+      patch: f?.patch,
+      readOnly: incremental(),
+      sections: hunks().map((_, n) => {
+        const done = reviewed(n)
+        return { reviewed: done, visible: (!onlyReviewed() || done) && (!unreviewed() || !done) }
+      }),
+      selection: selected
+        ? { section: selected.section, side: side(), start: rangeStart(), end: line() }
+        : undefined,
+    }
   }
   function add() {
     if (!validRange()) return
@@ -725,37 +756,39 @@ function Changes(props: { s: Store }) {
               text="Partial file list from GitHub. Check the full PR before approving."
             />
           </If>
-          <Scroll
-            style={{ maxHeight: 130, ...rule }}
-            contentStyle={{ paddingHorizontal: 14, paddingBottom: 6 }}
-          >
-            <Each of={visible()}>
-              {(k) => (
-                <View
-                  role="button"
-                  accessibilityState={{ selected: s.file() === k() }}
-                  focusVisibleStyle={focusRing}
-                  onPress={() => changeFile(k())}
-                  hoverStyle={{ backgroundColor: pale }}
-                  style={{
-                    ...row,
-                    backgroundColor: s.file() === k() ? soft : "#ffffff",
-                    padding: 6,
-                    borderRadius: 4,
-                  }}
-                >
-                  <Label text={s.file() === k() ? "›" : " "} color={accent} strong />
-                  <Label text={checked(k()) ? "✓" : "·"} color={accent} />
-                  <Label code fill text={files()[k()]?.filename || ""} size={12} />
-                  <Label text={"+" + files()[k()]?.additions} color={accent} />
-                  <Label text={"−" + files()[k()]?.deletions} color={danger} />
-                </View>
-              )}
-            </Each>
-            <If when={!visible().length && !s.loading()}>
-              <Label color={muted} text="No matching files" />
-            </If>
-          </Scroll>
+          <If when={basic() || !visible().length}>
+            <Scroll
+              style={{ maxHeight: 130, ...rule }}
+              contentStyle={{ paddingHorizontal: 14, paddingBottom: 6 }}
+            >
+              <Each of={visible()}>
+                {(k) => (
+                  <View
+                    role="button"
+                    accessibilityState={{ selected: s.file() === k() }}
+                    focusVisibleStyle={focusRing}
+                    onPress={() => changeFile(k())}
+                    hoverStyle={{ backgroundColor: pale }}
+                    style={{
+                      ...row,
+                      backgroundColor: s.file() === k() ? soft : "#ffffff",
+                      padding: 6,
+                      borderRadius: 4,
+                    }}
+                  >
+                    <Label text={s.file() === k() ? "›" : " "} color={accent} strong />
+                    <Label text={checked(k()) ? "✓" : "·"} color={accent} />
+                    <Label code fill text={files()[k()]?.filename || ""} size={12} />
+                    <Label text={"+" + files()[k()]?.additions} color={accent} />
+                    <Label text={"−" + files()[k()]?.deletions} color={danger} />
+                  </View>
+                )}
+              </Each>
+              <If when={!visible().length && !s.loading()}>
+                <Label color={muted} text="No matching files" />
+              </If>
+            </Scroll>
+          </If>
         </If>
         <If when={file() && visible().includes(s.file())}>
           <If
@@ -771,9 +804,19 @@ function Changes(props: { s: Store }) {
               <If when={file()?.status !== "removed"}>
                 <Button label="Full file" on={() => source.set(file().filename)} />
               </If>
-              <View style={{ flex: 1, minWidth: 110 }}>
-                <Field placeholder="Search this patch" value={find()} change={find.set} />
-              </View>
+              <If when={basic()}>
+                <View style={{ flex: 1, minWidth: 110 }}>
+                  <Field placeholder="Search this patch" value={find()} change={find.set} />
+                </View>
+              </If>
+              <Button
+                small
+                label={basic() ? "Tree view" : "Basic view"}
+                on={() => {
+                  find.set("")
+                  basic.set(!basic())
+                }}
+              />
               <If when={comments().length > 0}>
                 <Button
                   label={"Threads " + comments().length}
@@ -811,65 +854,82 @@ function Changes(props: { s: Store }) {
               </Scroll>
             </If>
           </If>
-          <If when={!file()?.patch}>
-            <Label text="Patch unavailable or binary. Open the file on GitHub." color={muted} />
-          </If>
-          <List
-            ref={(node) => {
-              patchList = node
-            }}
-            each={diff()}
-            estimatedItemSize={23}
-            style={{ flex: 1, minHeight: 96 }}
-          >
-            {(l) => (
-              <View
-                role={!incremental() && (l().next || l().old) ? "button" : undefined}
-                accessibilityLabel={
-                  !incremental() && (l().next || l().old)
-                    ? "Comment on " +
-                      (l().next ? "right" : "left") +
-                      " line " +
-                      (l().next || l().old) +
-                      " · " +
-                      l().text
-                    : undefined
-                }
-                focusable={!incremental() && !!(l().next || l().old)}
-                onPress={() => selectLine(l())}
-                focusVisibleStyle={focusRing}
-                hoverStyle={{ backgroundColor: "#dbeafa" }}
-                style={{
-                  ...row,
-                  gap: 6,
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
-                  backgroundColor: l().text.startsWith("+")
-                    ? "#e3f7eb"
-                    : l().text.startsWith("-")
-                      ? "#ffebe9"
-                      : l().text.startsWith("@@")
-                        ? "#eaf2fc"
-                        : "#ffffff",
+          <If
+            when={basic()}
+            else={
+              <ReviewViewer
+                page={page}
+                fallback={() => basic.set(true)}
+                act={(action) => {
+                  if (action.type === "file") {
+                    const k = files().findIndex((f) => f.filename === action.path)
+                    if (k >= 0 && k !== s.file()) changeFile(k)
+                  } else if (action.type === "section") markHunk(action.section)
+                  else selectLine(action.last, action.side, action.start)
                 }}
-              >
-                <View style={{ width: 35 }}>
-                  <Label code color={muted} size={11} text={String(l().old || "")} />
+              />
+            }
+          >
+            <If when={!file()?.patch}>
+              <Label text="Patch unavailable or binary. Open the file on GitHub." color={muted} />
+            </If>
+            <List
+              ref={(node) => {
+                patchList = node
+              }}
+              each={diff()}
+              estimatedItemSize={23}
+              style={{ flex: 1, minHeight: 96 }}
+            >
+              {(l) => (
+                <View
+                  role={!incremental() && (l().next || l().old) ? "button" : undefined}
+                  accessibilityLabel={
+                    !incremental() && (l().next || l().old)
+                      ? "Comment on " +
+                        (l().next ? "right" : "left") +
+                        " line " +
+                        (l().next || l().old) +
+                        " · " +
+                        l().text
+                      : undefined
+                  }
+                  focusable={!incremental() && !!(l().next || l().old)}
+                  onPress={() => selectLine(l())}
+                  focusVisibleStyle={focusRing}
+                  hoverStyle={{ backgroundColor: "#dbeafa" }}
+                  style={{
+                    ...row,
+                    gap: 6,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    backgroundColor: l().text.startsWith("+")
+                      ? "#e3f7eb"
+                      : l().text.startsWith("-")
+                        ? "#ffebe9"
+                        : l().text.startsWith("@@")
+                          ? "#eaf2fc"
+                          : "#ffffff",
+                  }}
+                >
+                  <View style={{ width: 35 }}>
+                    <Label code color={muted} size={11} text={String(l().old || "")} />
+                  </View>
+                  <View style={{ width: 35 }}>
+                    <Label code color={muted} size={11} text={String(l().next || "")} />
+                  </View>
+                  <Label fill code size={12} text={l().text || " "} />
+                  <If when={!incremental() && l().text.startsWith("@@")}>
+                    <Button
+                      small
+                      label={reviewed(l().section) ? "Unmark section" : "Review section"}
+                      on={() => markHunk(l().section)}
+                    />
+                  </If>
                 </View>
-                <View style={{ width: 35 }}>
-                  <Label code color={muted} size={11} text={String(l().next || "")} />
-                </View>
-                <Label fill code size={12} text={l().text || " "} />
-                <If when={!incremental() && l().text.startsWith("@@")}>
-                  <Button
-                    small
-                    label={reviewed(l().section) ? "Unmark section" : "Review section"}
-                    on={() => markHunk(l().section)}
-                  />
-                </If>
-              </View>
-            )}
-          </List>
+              )}
+            </List>
+          </If>
           <If
             when={line() !== 0}
             else={
