@@ -532,11 +532,12 @@ function Changes(props: { s: Store }) {
     !incremental() &&
     !!file() &&
     (checked(s.file()) || !!i().sections?.[file().filename]?.includes(hunks()[section]))
+  const sectionVisible = (section: number) =>
+    (!onlyReviewed() || reviewed(section)) && (!unreviewed() || !reviewed(section))
   const diff = computed(() =>
     lines(file()?.patch || "").filter(
       (l) =>
-        (!onlyReviewed() || reviewed(l.section)) &&
-        (!unreviewed() || !reviewed(l.section)) &&
+        sectionVisible(l.section) &&
         l.text.toLowerCase().includes(find().toLowerCase()),
     ),
   )
@@ -551,7 +552,7 @@ function Changes(props: { s: Store }) {
     if (sections[f.filename].length === hunks().length) viewed[f.filename] = fileToken(f)
     else delete viewed[f.filename]
     s.touch()
-    if (unreviewed() && checked(s.file()) && visible().length) changeFile(visible()[0])
+    reconcileSelection()
   }
   const comments = () => i().feedback.filter((e) => !!e.path && e.path === file()?.filename)
   const showThreads = signal(false),
@@ -620,6 +621,20 @@ function Changes(props: { s: Store }) {
     note.set("")
     find.set("")
   }
+  function reconcileSelection() {
+    const matches = visible()
+    const current = s.file()
+    // A review action can filter out the file or just the hunk being edited.
+    // Leave its unsent text in s.editors, just like navigating away via Files.
+    if (!matches.includes(current)) {
+      changeFile(matches.find((k) => k > current) ?? matches[0] ?? current)
+    } else if (line() && (onlyReviewed() || unreviewed())) {
+      const selected = lines(file().patch || "").find((l) =>
+        (side() === "LEFT" ? l.old : l.next) === line(),
+      )
+      if (!selected || !sectionVisible(selected.section)) line.set(0)
+    }
+  }
   function mark() {
     const f = file(),
       v = (i().viewed ??= {})
@@ -632,7 +647,7 @@ function Changes(props: { s: Store }) {
       sections[f.filename] = hunks()
     }
     s.touch()
-    if (unreviewed() && visible().length) changeFile(visible()[0])
+    reconcileSelection()
   }
   const rangeStart = () => Number(start() || line())
   const selectedLines = () =>
@@ -662,10 +677,7 @@ function Changes(props: { s: Store }) {
       previous: f?.previous_filename,
       patch: f?.patch,
       readOnly: incremental(),
-      sections: hunks().map((_, n) => {
-        const done = reviewed(n)
-        return { reviewed: done, visible: (!onlyReviewed() || done) && (!unreviewed() || !done) }
-      }),
+      sections: hunks().map((_, n) => ({ reviewed: reviewed(n), visible: sectionVisible(n) })),
       selection: selected
         ? { section: selected.section, side: side(), start: rangeStart(), end: line() }
         : undefined,
@@ -706,7 +718,7 @@ function Changes(props: { s: Store }) {
                 value={filter()}
                 change={(v) => {
                   filter.set(v)
-                  if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+                  reconcileSelection()
                 }}
               />
             </View>
@@ -717,7 +729,7 @@ function Changes(props: { s: Store }) {
               on={() => {
                 onlyReviewed.set(!onlyReviewed())
                 unreviewed.set(false)
-                if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+                reconcileSelection()
               }}
             />
             <Button
@@ -727,7 +739,7 @@ function Changes(props: { s: Store }) {
               on={() => {
                 onlyReviewed.set(false)
                 unreviewed.set(!unreviewed())
-                if (!visible().includes(s.file()) && visible().length) changeFile(visible()[0])
+                reconcileSelection()
               }}
             />
             <If when={i().seenHead && i().seenHead !== s.detail()?.head}>

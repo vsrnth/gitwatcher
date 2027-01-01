@@ -50,25 +50,8 @@ import {
   acknowledge,
 } from "./model"
 import icon from "./Icon.svg"
+import { FolderIcon, folders } from "./FolderIcon"
 
-const folders = [
-  "Inbox",
-  "Comments",
-  "Mentions",
-  "Review requests",
-  "My pull requests",
-  "Watching",
-  "Saved",
-  "Snoozed",
-  "GitHub unread",
-  "Muted",
-  "Done",
-  "All activity",
-  "My issues",
-  "Later",
-  "Hidden",
-]
-const glyphs = ["▣", "◌", "@", "⑂", "↳", "◎", "☆", "◷", "◉", "⊘", "✓", "≡", "◉", "↘", "–"]
 function settingsChange(s: Store, fn: () => void) {
   fn()
   s.touch()
@@ -457,6 +440,9 @@ function Entry(p: { s: Store; item: Item }) {
           size={12}
           text={i().repo + (i().number ? "  #" + i().number : "")}
         />
+        <If when={i().saved}>
+          <FolderIcon name="Saved" active label="Saved conversation" />
+        </If>
         <If when={i().seenHead && i().head !== i().seenHead}>
           <Pill text="Push" />
         </If>
@@ -479,7 +465,6 @@ function Entry(p: { s: Store; item: Item }) {
           pending()
             ? pending()!.who + " · " + (pending()!.body || pending()!.kind)
             : [
-                i().saved ? "★" : "",
                 i().requested
                   ? "Review requested"
                   : i().reason?.replaceAll("_", " ") || i().state || i().type,
@@ -803,7 +788,7 @@ export function Workspace(props: { s: Store }) {
                     }}
                   >
                     <View style={{ width: 17 * scale(), alignItems: "center" }}>
-                      <Label text={glyphs[k()]} color={accent} size={16} />
+                      <FolderIcon name={f()} active={s.folder() === f()} />
                     </View>
                     <Label
                       text={f()}

@@ -111,6 +111,24 @@ function Demo() {
   s.diffReady.set(true)
   for (const item of Object.values(s.box().items))
     if (item.type === "PullRequest") item.cached = s.detail()!
+  const tools = s.box().items["studio/tools#142"]
+  const detail = s.detail()!
+  tools.cached = {
+    ...detail,
+    title: tools.title,
+    count: 2,
+    files: [
+      ...detail.files,
+      {
+        filename: "src/timing.ts",
+        sha: "def",
+        additions: 2,
+        deletions: 0,
+        status: "modified",
+        patch: "@@ -1,0 +1 @@\n+start()\n@@ -8,0 +9 @@\n+stop()",
+      },
+    ],
+  }
   s.select(Object.values(s.box().items)[0])
   return (
     <Window id="main" defaultSize={{ width: 1260, height: 800 }}>
