@@ -14,7 +14,7 @@
       --mono: Menlo, "DejaVu Sans Mono", monospace;
       font: 13px system-ui;
       color: var(--ink);
-      color-scheme: light;
+      color-scheme: light dark;
     }
     * {
       box-sizing: border-box;
@@ -105,10 +105,11 @@
       border: 1px solid var(--edge);
       border-radius: 8px;
       padding: 14px;
+      background: var(--surface);
       color: var(--ink);
     }
     dialog::backdrop {
-      background: #18362b40;
+      background: color-mix(in srgb, var(--overlayShadow) 85%, black);
     }
     dialog form {
       display: flex;
@@ -214,8 +215,9 @@
       --trees-status-renamed-override: var(--rename);
     }
     #tree > *,
-    diffs-container {
-      color-scheme: light;
+    diffs-container,
+    [data-search-panel-overlay] {
+      color-scheme: inherit;
     }
     #tree > * {
       height: 100%;

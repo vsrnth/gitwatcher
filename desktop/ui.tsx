@@ -1,14 +1,13 @@
-import { fontScale, Text, View } from "nsh"
+import { colorScheme, fontScale, Text, View } from "nsh"
 import { Input, type ScrollbarTheme } from "nsh/base"
-import * as colors from "./colors"
+import { palettes } from "./colors"
 
-const { accent, danger, edge, fieldBorder, ink, muted, pale, soft } = colors
-export { accent, danger, edge, ink, muted, pale, soft }
+export const colors = () => palettes[colorScheme()]
 
 // Inset the outline so the edge of a scroll viewport cannot clip it.
-export const focusRing = { outlineColor: accent, outlineWidth: 2, outlineOffset: -2 } as const
+export const focusRing = () => ({ outlineColor: colors().accent, outlineWidth: 2, outlineOffset: -2 } as const)
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const
-export const rule = { borderBottomColor: edge, borderBottomWidth: 1 } as const
+export const rule = () => ({ borderBottomColor: colors().edge, borderBottomWidth: 1 } as const)
 export const pad = { paddingHorizontal: 20, paddingVertical: 14 } as const
 export const wrap = { ...row, flexWrap: "wrap", gap: 6 } as const
 export function scrollbar(label: string): ScrollbarTheme {
@@ -17,7 +16,7 @@ export function scrollbar(label: string): ScrollbarTheme {
     vertical: {
       accessibilityLabel: label,
       style: { position: "absolute", end: 0, top: 0, bottom: 0, width: 9, padding: 2 },
-      thumbStyle: { borderRadius: 3, backgroundColor: colors.handle },
+      thumbStyle: { borderRadius: 3, backgroundColor: colors().handle },
     },
   }
 }
@@ -36,7 +35,7 @@ export function Label(p: {
       style={{
         fontSize: p.size || 13,
         fontWeight: p.strong ? 600 : 400,
-        color: p.color || ink,
+        color: p.color || colors().ink,
         flex: p.fill ? 1 : p.grow ? "auto" : undefined,
         maxWidth: p.grow ? "100%" : undefined,
         numberOfLines: p.lines,
@@ -74,30 +73,38 @@ export function Button(p: {
         maxWidth: "100%",
         backgroundColor: p.primary
           ? p.red
-            ? colors.dangerFill
-            : colors.accentFill
+            ? colors().dangerFill
+            : colors().accentFill
           : p.active
-            ? soft
+            ? colors().soft
             : p.small
               ? "transparent"
-              : pale,
+              : colors().pale,
         paddingHorizontal: p.small ? 5 : 10,
         paddingVertical: p.small ? 5 : 7,
         borderRadius: 6,
         borderBottomWidth: p.kind === "tab" ? 2 : 0,
-        borderBottomColor: p.kind === "tab" && p.active ? accent : "transparent",
+        borderBottomColor: p.kind === "tab" && p.active ? colors().accent : "transparent",
         opacity: p.disabled ? 0.45 : 1,
       }}
       hoverStyle={{
-        backgroundColor: p.primary ? (p.red ? colors.dangerHover : colors.accentHover) : colors.hover,
+        backgroundColor: p.primary ? (p.red ? colors().dangerHover : colors().accentHover) : colors().hover,
       }}
       focusVisibleStyle={
-        p.primary ? { ...focusRing, outlineColor: colors.onFill, outlineOffset: -3 } : focusRing
+        p.primary ? { ...focusRing(), outlineColor: colors().onFill, outlineOffset: -3 } : focusRing()
       }
     >
       <Text
         style={{
-          color: p.primary ? colors.onFill : p.red ? danger : p.active ? accent : p.small ? muted : ink,
+          color: p.primary
+            ? colors().onFill
+            : p.red
+              ? colors().danger
+              : p.active
+                ? colors().accent
+                : p.small
+                  ? colors().muted
+                  : colors().ink,
           fontSize: 12,
           fontWeight: 550,
         }}
@@ -133,27 +140,27 @@ export function Field(p: {
       autoCorrect={false}
       style={{
         flex: p.fill ? 1 : undefined,
-        backgroundColor: colors.surface,
-        color: ink,
-        placeholderColor: muted,
+        backgroundColor: colors().surface,
+        color: colors().ink,
+        placeholderColor: colors().muted,
         fontSize: 13,
         height: p.multi ? 84 : Math.max(33, Math.ceil(17 * fontScale()) + 16),
         paddingHorizontal: 10,
         paddingVertical: 7,
         borderRadius: 7,
         borderWidth: 1,
-        borderColor: p.error ? danger : fieldBorder,
+        borderColor: p.error ? colors().danger : colors().fieldBorder,
       }}
-      focusStyle={{ ...focusRing, outlineColor: p.error ? danger : accent }}
+      focusStyle={{ ...focusRing(), outlineColor: p.error ? colors().danger : colors().accent }}
     />
   )
 }
 const pillColors = {
-  neutral: { text: muted, background: pale },
-  success: { text: colors.success, background: colors.successSurface },
-  pending: { text: colors.pending, background: colors.pendingSurface },
-  failure: { text: danger, background: colors.dangerSurface },
-}
+  neutral: { text: "muted", background: "pale" },
+  success: { text: "success", background: "successSurface" },
+  pending: { text: "pending", background: "pendingSurface" },
+  failure: { text: "danger", background: "dangerSurface" },
+} as const
 
 export function checkTone(state: string): keyof typeof pillColors {
   switch (state) {
@@ -182,13 +189,13 @@ export function Pill(p: { text: string; tone?: keyof typeof pillColors }) {
   return (
     <View
       style={{
-        backgroundColor: palette().background,
+        backgroundColor: colors()[palette().background],
         borderRadius: 5,
         paddingHorizontal: 7,
         paddingVertical: 3,
       }}
     >
-      <Label text={p.text} color={palette().text} strong size={11} />
+      <Label text={p.text} color={colors()[palette().text]} strong size={11} />
     </View>
   )
 }

@@ -1,5 +1,5 @@
 import { Canvas, Path2D, fontScale } from "nsh"
-import { accent } from "./ui"
+import { colors } from "./ui"
 
 // SVG paths on a 16-point grid. The first path is the silhouette, the
 // optional second path keeps interior details legible against an active fill.
@@ -41,15 +41,15 @@ export function FolderIcon(p: { name: Folder; active: boolean; label?: string })
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         ctx.lineWidth = p.active ? 2 : 1.5
-        ctx.strokeStyle = accent
+        ctx.strokeStyle = colors().accent
         if (filled) {
-          ctx.fillStyle = accent
+          ctx.fillStyle = colors().accent
           ctx.fill(path)
         }
         ctx.stroke(path)
         if (detail) {
           ctx.lineWidth = 1.5
-          ctx.strokeStyle = filled ? "#ffffff" : accent
+          ctx.strokeStyle = filled ? colors().onFill : colors().accent
           ctx.stroke(new Path2D(detail))
         }
       }}

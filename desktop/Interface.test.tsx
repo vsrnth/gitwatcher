@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test"
 import { ensure, type Detail } from "./model"
 import { createStore } from "./store"
 import { checkTone } from "./ui"
-import { accentFill } from "./colors"
+import { palettes } from "./colors"
 import * as github from "./github"
 
 const desktop = { width: 1320, height: 840 }
@@ -125,6 +125,24 @@ test("removing a pending comment cancels its open submission", async () => {
   await app.waitFor("Pending comments · 1")
   await app.waitFor("Do not publish")
   expect(app.count("id:confirm")).toBe(0)
+})
+
+test("appearance follows system changes until overridden and resumes on System", async () => {
+  const app = await open("./Demo.tsx", { ...desktop, colorScheme: "dark" })
+  const selected = () => app.viewStyle("id:item-studio/desktop#143")?.backgroundColor
+  expect(selected()).toBe(palettes.dark.rowSelected + "ff")
+  await app.setColorScheme("light")
+  expect(selected()).toBe(palettes.light.rowSelected + "ff")
+  await app.press("Settings")
+  expect(app.accessibility("System")?.pressed).toBe("true")
+  await app.press("Dark")
+  expect(app.accessibility("Dark")?.pressed).toBe("true")
+  expect(selected()).toBe(palettes.dark.rowSelected + "ff")
+  await app.press("Light")
+  await app.setColorScheme("dark")
+  expect(selected()).toBe(palettes.light.rowSelected + "ff")
+  await app.press("System")
+  expect(selected()).toBe(palettes.dark.rowSelected + "ff")
 })
 
 test("settings show the enabled state and hidden rules retain their preferences through undo", async () => {
@@ -502,8 +520,9 @@ test("only successful checks use the success color", () => {
 })
 
 test("the active task owns the primary fill until confirmation", async () => {
-  const app = await open("./Demo.tsx", desktop)
-  const filled = (label: string) => app.viewStyle("label:" + label)?.backgroundColor === accentFill + "ff"
+  const app = await open("./Demo.tsx", { ...desktop, colorScheme: "light" })
+  const filled = (label: string) =>
+    app.viewStyle("label:" + label)?.backgroundColor === palettes.light.accentFill + "ff"
   expect(filled("New PR")).toBe(false)
   expect(filled("Done")).toBe(true)
   await app.type("id:comment", "Ready")

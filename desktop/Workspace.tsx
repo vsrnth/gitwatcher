@@ -1,4 +1,3 @@
-import * as colors from "./colors"
 import { Rules } from "./Rules"
 import { Repos } from "./Repos"
 import { Application } from "nsh/desktop"
@@ -21,19 +20,13 @@ import { Reader } from "./Review"
 import { actionLabel } from "./copy"
 import { countText } from "./countText"
 import {
+  colors,
   Button,
   Label,
   Field,
   focusRing,
   scrollbar,
   Pill,
-  ink,
-  muted,
-  edge,
-  accent,
-  soft,
-  pale,
-  danger,
   row,
   wrap,
   pad,
@@ -89,9 +82,22 @@ function Settings(props: { s: Store }) {
       contentStyle={{ padding: 24, gap: 16 }}
     >
       <View style={row}>
-        <Label text="Notification settings" fill strong size={21} />
+        <Label text="Settings" fill strong size={21} />
         <Button label="Back" on={() => s.panel.set("")} />
       </View>
+      <View style={wrap}>
+        <Label text="Appearance" strong size={16} />
+        <Each of={["system", "light", "dark"] as const}>
+          {(mode) => (
+            <Button
+              label={mode()[0].toUpperCase() + mode().slice(1)}
+              active={s.appearance() === mode()}
+              on={() => s.chooseAppearance(mode())}
+            />
+          )}
+        </Each>
+      </View>
+      <Label text="Notification settings" strong size={16} />
       <View style={wrap}>
         <Button
           active={b().alerts}
@@ -111,7 +117,7 @@ function Settings(props: { s: Store }) {
       </View>
       <Label
         text="Previews include private repository names and feedback on the lock screen. Leave them off for generic alerts."
-        color={muted}
+        color={colors().muted}
       />
       <View style={wrap}>
         <Button
@@ -133,7 +139,7 @@ function Settings(props: { s: Store }) {
       <Label text="Watched repositories" size={16} strong />
       <Label
         text="Enter owner/repo in search to watch its open PRs in gitwatcher. Use a PR or issue link to watch one conversation."
-        color={muted}
+        color={colors().muted}
       />
       <Each of={b().repos}>
         {(r, k) => (
@@ -164,7 +170,7 @@ function Settings(props: { s: Store }) {
         })}
       />
       <Label
-        color={muted}
+        color={colors().muted}
         text={
           "PR metadata, feedback, read history, drafts and the outbox are stored on this device under your GitHub user ID. Full diff snapshots are opt-in. Closing the window keeps syncing. Quit with " +
           keymap.label("mod+q") +
@@ -175,7 +181,7 @@ function Settings(props: { s: Store }) {
         <View style={row}>
           <Label
             fill
-            color={muted}
+            color={colors().muted}
             text="If your desktop has no tray icon, launch gitwatcher again to reopen the inbox."
           />
           <Button label="Quit gitwatcher" on={() => Application.quit()} />
@@ -187,7 +193,7 @@ function Settings(props: { s: Store }) {
         </View>
       </If>
       <If when={s.issue()}>
-        <Label text={s.issue()} color={danger} />
+        <Label text={s.issue()} color={colors().danger} />
       </If>
     </Scroll>
   )
@@ -216,7 +222,7 @@ function Outbox(props: { s: Store }) {
         <Button label="Back" on={() => s.panel.set("")} />
       </View>
       <Label
-        color={muted}
+        color={colors().muted}
         text={
           !s.box().jobs.length
             ? "Outbox is empty. Failed or interrupted submissions appear here."
@@ -227,7 +233,7 @@ function Outbox(props: { s: Store }) {
       />
       <Each of={s.box().jobs}>
         {(j) => (
-          <View style={{ ...rule, paddingBottom: 16, gap: 10 }}>
+          <View style={{ ...rule(), paddingBottom: 16, gap: 10 }}>
             <Label strong text={actionLabel(j().action) + " · " + j().key} />
             <View selectable style={{ gap: 6 }}>
               <If when={j().title}>
@@ -241,10 +247,10 @@ function Outbox(props: { s: Store }) {
               </If>
               <Each of={j().drafts || []}>
                 {(draft) => (
-                  <View style={{ gap: 4, padding: 10, backgroundColor: pale }}>
+                  <View style={{ gap: 4, padding: 10, backgroundColor: colors().pale }}>
                     <Label
                       code
-                      color={accent}
+                      color={colors().accent}
                       text={
                         draft().path +
                         " · " +
@@ -270,7 +276,7 @@ function Outbox(props: { s: Store }) {
                       text={change()
                         .before.map((line) => "− " + line)
                         .join("\n")}
-                      color={colors.deletion}
+                      color={colors().deletion}
                     />
                     <Label
                       code
@@ -282,14 +288,14 @@ function Outbox(props: { s: Store }) {
                               .join("\n")
                           : "Delete selected lines"
                       }
-                      color={change().after ? colors.addition : danger}
+                      color={change().after ? colors().addition : colors().danger}
                     />
                   </View>
                 )}
               </If>
             </View>
             <Label
-              color={j().status ? danger : muted}
+              color={j().status ? colors().danger : colors().muted}
               text={j().status || (s.sending() === j().uid ? "Sending…" : "Queued")}
             />
             <View style={wrap}>
@@ -383,7 +389,7 @@ function Create(props: { s: Store }) {
       <Field id="create-title" placeholder="Title" value={title.value()} change={title.change} />
       <Field multi placeholder="Description" value={body.value()} change={body.change} />
       <Label
-        color={muted}
+        color={colors().muted}
         text={
           issue
             ? "Create this issue on GitHub as @" + s.login()
@@ -391,7 +397,7 @@ function Create(props: { s: Store }) {
         }
       />
       <If when={dirty()}>
-        <Label text="Draft kept in this session until you quit." color={muted} size={12} />
+        <Label text="Draft kept in this session until you quit." color={colors().muted} size={12} />
       </If>
       <View style={wrap}>
         <Button
@@ -442,25 +448,25 @@ function Entry(p: { s: Store; item: Item }) {
       role="button"
       testID={"item-" + i().key}
       accessibilityState={{ selected: s.selection() === i().key }}
-      focusVisibleStyle={focusRing}
+      focusVisibleStyle={focusRing()}
       onPress={() => s.select(s.box().items[i().key])}
-      hoverStyle={{ backgroundColor: colors.rowHover }}
+      hoverStyle={{ backgroundColor: colors().rowHover }}
       style={{
-        ...rule,
+        ...rule(),
         paddingHorizontal: 15,
         paddingVertical: 13,
         gap: 7,
         cursor: "pointer",
-        backgroundColor: s.selection() === i().key ? colors.rowSelected : colors.surface,
+        backgroundColor: s.selection() === i().key ? colors().rowSelected : colors().surface,
         borderStartWidth: 3,
-        borderStartColor: s.selection() === i().key ? accent : "transparent",
+        borderStartColor: s.selection() === i().key ? colors().accent : "transparent",
       }}
     >
       <View style={row}>
         <Label
           fill
           lines={1}
-          color={muted}
+          color={colors().muted}
           size={12}
           text={i().repo + (i().number ? "  #" + i().number : "")}
         />
@@ -476,7 +482,7 @@ function Entry(p: { s: Store; item: Item }) {
         <If when={i().type === "Issue"}>
           <Pill text="Issue" />
         </If>
-        <Label text={age(i().updated, s.now())} size={11} color={muted} />
+        <Label text={age(i().updated, s.now())} size={11} color={colors().muted} />
       </View>
       <View style={row}>
         <Label fill strong={hasNew(i())} text={i().title} lines={2} size={14} />
@@ -497,7 +503,7 @@ function Entry(p: { s: Store; item: Item }) {
                 .filter(Boolean)
                 .join(" · ")
         }
-        color={muted}
+        color={colors().muted}
         lines={2}
         size={12}
       />
@@ -720,12 +726,12 @@ export function Workspace(props: { s: Store }) {
     ),
   )
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+    <View style={{ flex: 1, backgroundColor: colors().surface }}>
       <If when={compact()}>
         <View
           role="tablist"
           accessibilityLabel="Workspace"
-          style={{ ...wrap, ...rule, padding: 6 }}
+          style={{ ...wrap, ...rule(), padding: 6 }}
         >
           <Each of={["Folders", "List", "Reader"] as const}>
             {(pane) => (
@@ -744,7 +750,7 @@ export function Workspace(props: { s: Store }) {
         </View>
       </If>
       <If when={hints()}>
-        <View style={{ padding: 10, backgroundColor: soft }}>
+        <View style={{ padding: 10, backgroundColor: colors().soft }}>
           <Label
             text={hintsFor({
               j: "Next",
@@ -768,9 +774,9 @@ export function Workspace(props: { s: Store }) {
             flexDirection: "column",
             display: visible("Folders") ? "flex" : "none",
             width: compact() ? "100%" : 202 * scale(),
-            backgroundColor: colors.secondarySurface,
+            backgroundColor: colors().secondarySurface,
             borderEndWidth: 1,
-            borderEndColor: edge,
+            borderEndColor: colors().edge,
             padding: 12,
             gap: 10,
           }}
@@ -794,9 +800,9 @@ export function Workspace(props: { s: Store }) {
                   <View
                     role="button"
                     accessibilityState={{ selected: s.folder() === f() }}
-                    focusVisibleStyle={focusRing}
+                    focusVisibleStyle={focusRing()}
                     onPress={() => go(f())}
-                    hoverStyle={{ backgroundColor: colors.navigationHover }}
+                    hoverStyle={{ backgroundColor: colors().navigationHover }}
                     style={{
                       ...row,
                       paddingHorizontal: 9,
@@ -804,7 +810,7 @@ export function Workspace(props: { s: Store }) {
                       paddingVertical: 5,
                       borderRadius: 7,
                       cursor: "pointer",
-                      backgroundColor: f() === s.folder() ? colors.navigationSelected : "transparent",
+                      backgroundColor: f() === s.folder() ? colors().navigationSelected : "transparent",
                     }}
                   >
                     <View style={{ width: 17 * scale(), alignItems: "center" }}>
@@ -814,10 +820,10 @@ export function Workspace(props: { s: Store }) {
                       text={f()}
                       strong={s.folder() === f()}
                       fill
-                      color={s.folder() === f() ? accent : ink}
+                      color={s.folder() === f() ? colors().accent : colors().ink}
                     />
                     <Label
-                      color={muted}
+                      color={colors().muted}
                       size={11}
                       text={String(
                         all().filter((i) => belongs(s.box(), i, f(), s.now())).length || "",
@@ -849,7 +855,7 @@ export function Workspace(props: { s: Store }) {
               ...(wideSidebar() ? wrap : {}),
               gap: 4,
               borderTopWidth: 1,
-              borderTopColor: edge,
+              borderTopColor: colors().edge,
               paddingTop: 9,
             }}
           >
@@ -874,7 +880,7 @@ export function Workspace(props: { s: Store }) {
                 fill
                 text={s.login() ? "@" + s.login() : "GitHub CLI"}
                 strong
-                color={muted}
+                color={colors().muted}
                 lines={1}
               />
               <Button small label="Sync" on={() => s.sync(true)} />
@@ -887,12 +893,12 @@ export function Workspace(props: { s: Store }) {
             display: visible("List") ? "flex" : "none",
             width: compact() ? "100%" : 323 * scale(),
             borderEndWidth: 1,
-            borderEndColor: edge,
+            borderEndColor: colors().edge,
           }}
         >
           <Scroll
             testID="list-controls"
-            style={{ ...rule, maxHeight: "65%" }}
+            style={{ ...rule(), maxHeight: "65%" }}
             contentStyle={{ padding: 14, gap: 12 }}
             scrollbar={scrollbar("Scroll list controls")}
           >
@@ -925,7 +931,7 @@ export function Workspace(props: { s: Store }) {
                   <Label
                     grow
                     text={countText(rows().length, "{count} item", "{count} items")}
-                    color={muted}
+                    color={colors().muted}
                     size={12}
                   />
                   <View style={{ ...wrap, maxWidth: "100%" }}>
@@ -991,7 +997,7 @@ export function Workspace(props: { s: Store }) {
               <If
                 when={d().item}
                 else={
-                  <View style={{ ...wrap, padding: 10, backgroundColor: pale }}>
+                  <View style={{ ...wrap, padding: 10, backgroundColor: colors().pale }}>
                     <View style={{ ...row, flexGrow: 1, flexBasis: 120 * scale(), flexShrink: 1 }}>
                       <View style={{ flexShrink: 1 }}>
                         <Button
@@ -1000,7 +1006,7 @@ export function Workspace(props: { s: Store }) {
                           on={() => collapse(d().name || "")}
                         />
                       </View>
-                      <Label text={String(d().size)} color={muted} />
+                      <Label text={String(d().size)} color={colors().muted} />
                     </View>
                     <Button small label="Done group" on={() => prepare("Done locally", d().name)} />
                   </View>
@@ -1030,7 +1036,7 @@ export function Workspace(props: { s: Store }) {
               <If when={!s.query() && s.folder() !== "Search results"}>
                 <Label strong text={s.busy() || `No items in ${s.folder()}.`} />
                 <If when={!s.busy() && folderHints[s.folder()]}>
-                  <Label text={folderHints[s.folder()]} color={muted} />
+                  <Label text={folderHints[s.folder()]} color={colors().muted} />
                   <Button label="View all activity" on={() => go("All activity")} />
                 </If>
                 <If when={!s.busy() && !folderHints[s.folder()]}>
@@ -1046,7 +1052,7 @@ export function Workspace(props: { s: Store }) {
           <If when={s.tabs().length}>
             <Scroll
               horizontal
-              style={{ height: 40 * scale(), flexShrink: 0, ...rule }}
+              style={{ height: 40 * scale(), flexShrink: 0, ...rule() }}
               contentStyle={{ ...row, paddingHorizontal: 12 }}
             >
               <Each of={s.tabs()}>
@@ -1088,7 +1094,7 @@ export function Workspace(props: { s: Store }) {
                 />
               </View>
               <Label
-                color={muted}
+                color={colors().muted}
                 text="Opening a PR or issue link adds it to Watching. Enter owner/repo to watch its open PRs. This only affects gitwatcher."
               />
               <Label strong text="Recently opened" />
@@ -1129,7 +1135,7 @@ export function Workspace(props: { s: Store }) {
                     text={s.login() ? "Choose a conversation" : "Connect with GitHub CLI"}
                   />
                   <Label
-                    color={muted}
+                    color={colors().muted}
                     text={
                       s.login()
                         ? "Pick an item or paste a private PR link in search."
@@ -1155,17 +1161,17 @@ export function Workspace(props: { s: Store }) {
           ...row,
           paddingHorizontal: 14,
           paddingVertical: compact() ? 4 : 7,
-          backgroundColor: colors.statusSurface,
-          borderTopColor: edge,
+          backgroundColor: colors().statusSurface,
+          borderTopColor: colors().edge,
           borderTopWidth: 1,
         }}
       >
         <If when={!compact()}>
-          <Label text={s.demo ? "Demo" : s.total() + " unseen"} strong color={accent} size={12} />
+          <Label text={s.demo ? "Demo" : s.total() + " unseen"} strong color={colors().accent} size={12} />
         </If>
         <Label
           fill
-          color={s.issue() && !s.notice() ? danger : muted}
+          color={s.issue() && !s.notice() ? colors().danger : colors().muted}
           lines={2}
           size={12}
           text={
@@ -1187,7 +1193,7 @@ export function Workspace(props: { s: Store }) {
                   ? "Banners on"
                   : "Banners off"
           }
-          color={muted}
+          color={colors().muted}
           size={12}
         />
       </View>

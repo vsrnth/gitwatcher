@@ -7,6 +7,7 @@ import linuxIcon from "./Icon.svg"
 
 function App() {
   const s = createStore()
+  void s.restoreAppearance()
   const show = () => {
     const main = Window.get("main")
     main?.show()

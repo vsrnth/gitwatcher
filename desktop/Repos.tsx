@@ -1,5 +1,5 @@
 import { List, View, signal } from "nsh"
-import { Button, Field, Label, danger, muted, rule, scrollbar, wrap, Pill } from "./ui"
+import { colors, Button, Field, Label, rule, scrollbar, wrap, Pill } from "./ui"
 import { type Store, message } from "./store"
 import { api } from "./github"
 
@@ -71,11 +71,11 @@ export function Repos(props: { s: Store }) {
           </View>
           <Label
             text="Browse PRs or watch a repository to check for new feedback in the background."
-            color={muted}
+            color={colors().muted}
           />
           <If when={error()}>
             <View role="alert" accessibilityLiveRegion="assertive">
-              <Label color={danger} text={error()} />
+              <Label color={colors().danger} text={error()} />
             </View>
           </If>
         </View>
@@ -92,7 +92,7 @@ export function Repos(props: { s: Store }) {
       empty={
         <If when={!busy() && !error()}>
           <Label
-            color={muted}
+            color={colors().muted}
             text={
               filter()
                 ? `No loaded repositories match “${filter()}”.`
@@ -114,7 +114,7 @@ export function Repos(props: { s: Store }) {
       }
     >
       {(r) => (
-        <View style={{ ...wrap, ...rule, paddingVertical: 12 }}>
+        <View style={{ ...wrap, ...rule(), paddingVertical: 12 }}>
           <View style={{ ...wrap, flexGrow: 1, flexShrink: 1, flexBasis: 170 }}>
             <Label grow strong text={r().full_name} />
             <If when={r().private}>

@@ -1,4 +1,3 @@
-import * as colors from "./colors"
 import {
   PullHeader,
   Avatar,
@@ -15,7 +14,7 @@ import type { ReviewPage } from "./reviewPage"
 import { suggestion } from "./suggestion"
 import { Source, Commits } from "./Source"
 import { TextView } from "nsh/base"
-import { View, Scroll, signal, List, computed, fontScale, effect } from "nsh"
+import { View, Scroll, signal, List, computed, fontScale, effect, colorScheme } from "nsh"
 import { type Store, editor, message } from "./store"
 import { actionLabel, confirmLabel } from "./copy"
 import { countText } from "./countText"
@@ -33,18 +32,12 @@ import {
 } from "./model"
 import { api, reviewActions, mergeActions } from "./github"
 import {
+  colors,
   Button,
   Label,
   Field,
   Pill,
   checkTone,
-  ink,
-  muted,
-  edge,
-  accent,
-  soft,
-  pale,
-  danger,
   row,
   wrap,
   pad,
@@ -60,7 +53,7 @@ function Markdown(p: { body: string; s: Store; description?: boolean }) {
       selectable
       options={{ html: true, images: false }}
       styles={{
-        root: { color: ink, fontSize: p.description ? 14 : 13 },
+        root: { color: colors().ink, fontSize: p.description ? 14 : 13 },
         paragraph: { maxWidth: (p.description ? 800 : 445) * fontScale() },
       }}
       onLinkPress={(e) => p.s.open(e.url)}
@@ -114,8 +107,8 @@ export function Confirm(props: { s: Store }) {
       style={{
         ...pad,
         gap: 12,
-        backgroundColor: colors.confirmationSurface,
-        borderTopColor: edge,
+        backgroundColor: colors().confirmationSurface,
+        borderTopColor: colors().edge,
         borderTopWidth: 1,
       }}
     >
@@ -131,7 +124,7 @@ export function Confirm(props: { s: Store }) {
       </View>
       <If when={outdated()}>
         <Label
-          color={danger}
+          color={colors().danger}
           text="This review changed. Cancel, check the latest drafts and submit again."
         />
       </If>
@@ -142,14 +135,14 @@ export function Confirm(props: { s: Store }) {
             <Label text={c().path + "  L" + c().start + "–" + c().end} />
             <Label
               code
-              color={colors.deletion}
+              color={colors().deletion}
               text={c()
                 .before.map((v) => "− " + v)
                 .join("\n")}
             />
             <Label
               code
-              color={c().after ? colors.addition : danger}
+              color={c().after ? colors().addition : colors().danger}
               text={
                 c().after
                   ? c()
@@ -164,7 +157,7 @@ export function Confirm(props: { s: Store }) {
       </If>
       <If when={merge || review}>
         <Label
-          color={muted}
+          color={colors().muted}
           text={
             "Commit " +
             job().head?.slice(0, 9) +
@@ -180,7 +173,7 @@ export function Confirm(props: { s: Store }) {
       </If>
       <If when={metadata}>
         <Label
-          color={muted}
+          color={colors().muted}
           text={
             "Replace current " +
             a.toLowerCase() +
@@ -195,7 +188,7 @@ export function Confirm(props: { s: Store }) {
       </If>
       <If when={a === "Auto-merge stack"}>
         <Label
-          color={danger}
+          color={colors().danger}
           strong
           text={
             "Enable " +
@@ -211,7 +204,7 @@ export function Confirm(props: { s: Store }) {
       </If>
       <If when={a === "Enable auto-merge" || a === "Join queue"}>
         <Label
-          color={danger}
+          color={colors().danger}
           text={
             "This may merge automatically when ready. " +
             (job().target || "") +
@@ -244,7 +237,7 @@ export function Confirm(props: { s: Store }) {
         <Label
           fill
           size={12}
-          color={muted}
+          color={colors().muted}
           text={s.demo ? "Demo only · no GitHub writes" : "Using @" + s.login()}
         />
         <Button
@@ -332,8 +325,8 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                   accessibilityLabel="Filter comments"
                   accessibilityState={{ expanded: filters() }}
                   onPress={() => filters.set(!filters())}
-                  focusVisibleStyle={focusRing}
-                  hoverStyle={{ backgroundColor: pale }}
+                  focusVisibleStyle={focusRing()}
+                  hoverStyle={{ backgroundColor: colors().pale }}
                   style={{
                     ...row,
                     gap: 5,
@@ -344,7 +337,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                   }}
                 >
                   <Icon name="filter" />
-                  <Label size={12} color={muted} text={filter() === "All" ? "Filter" : filter()} />
+                  <Label size={12} color={colors().muted} text={filter() === "All" ? "Filter" : filter()} />
                 </View>
                 <Sort newest={newest()} toggle={() => newest.set(!newest())} />
               </View>
@@ -399,7 +392,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
             </View>
           </If>
           <If when={!pull() && filter() === "All" && i().description}>
-            <View style={{ ...rule, paddingBottom: 14, gap: 7 }}>
+            <View style={{ ...rule(), paddingBottom: 14, gap: 7 }}>
               <Label text="Description" strong />
               <View selectable>
                 <Markdown s={s} body={s.detail()?.body || i().description || ""} />
@@ -408,7 +401,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
           </If>
           <If when={!events().length && !s.loading() && !s.outcome()}>
             <Label
-              color={muted}
+              color={colors().muted}
               text={
                 !i().number
                   ? "Open GitHub to view this notification."
@@ -431,11 +424,11 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
           </If>
           <Each of={events()}>
             {(e) => (
-              <View style={{ ...rule, paddingVertical: 13, gap: 8 }}>
+              <View style={{ ...rule(), paddingVertical: 13, gap: 8 }}>
                 <View style={wrap}>
                   <Avatar name={e().who} />
                   <Label strong text={e().who} />
-                  <Label text={e().kind + "  ·  " + age(e().time, s.now())} color={muted} size={12} />
+                  <Label text={e().kind + "  ·  " + age(e().time, s.now())} color={colors().muted} size={12} />
                   <If when={i().pending.includes(e().id)}>
                     <Pill text="New" />
                   </If>
@@ -451,7 +444,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                     text={(e().path || "") + (e().line ? "   L" + e().line : "")}
                     size={12}
                     code
-                    color={accent}
+                    color={colors().accent}
                   />
                 </If>
                 <If when={e().original}>
@@ -463,7 +456,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                     />
                   </View>
                   <If when={original() === e().id}>
-                    <View selectable style={{ padding: 9, backgroundColor: pale }}>
+                    <View selectable style={{ padding: 9, backgroundColor: colors().pale }}>
                       <Label code text={e().original || ""} size={12} />
                     </View>
                   </If>
@@ -537,7 +530,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
           onLayout={() => {
             if (composing) revealComposer()
           }}
-          style={{ ...pad, gap: 8, borderTopWidth: 1, borderTopColor: edge }}
+          style={{ ...pad, gap: 8, borderTopWidth: 1, borderTopColor: colors().edge }}
         >
           <If
             when={preview()}
@@ -565,7 +558,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
               disabled={!preview() && !i().note}
               on={() => preview.set(!preview())}
             />
-            <Label grow size={11} color={muted} text={i().note ? "Draft · local only" : ""} />
+            <Label grow size={11} color={colors().muted} text={i().note ? "Draft · local only" : ""} />
             <View style={{ marginStart: "auto", maxWidth: "100%" }}>
               <Button
                 primary={!!i().note?.trim()}
@@ -787,6 +780,7 @@ function Changes(props: { s: Store }) {
     const f = file()
     const selected = line() && f && validRange() ? selectedLines().at(-1) : undefined
     return {
+      scheme: colorScheme(),
       files: visible().map((k) => {
         const { filename, status, additions, deletions } = files()[k]
         return { path: filename, status, additions, deletions, reviewed: checked(k) }
@@ -872,7 +866,7 @@ function Changes(props: { s: Store }) {
               <Label
                 size={12}
                 text={files().filter((_, k) => checked(k)).length + " / " + files().length + " reviewed"}
-                color={muted}
+                color={colors().muted}
               />
             </If>
           </View>
@@ -883,13 +877,13 @@ function Changes(props: { s: Store }) {
             }
           >
             <Label
-              color={danger}
+              color={colors().danger}
               text="Partial file list from GitHub. Check the full PR before approving."
             />
           </If>
           <If when={basic() || !visible().length}>
             <Scroll
-              style={{ maxHeight: 130, ...rule }}
+              style={{ maxHeight: 130, ...rule() }}
               contentStyle={{ paddingHorizontal: 14, paddingBottom: 6 }}
             >
               <Each of={visible()}>
@@ -897,27 +891,27 @@ function Changes(props: { s: Store }) {
                   <View
                     role="button"
                     accessibilityState={{ selected: s.file() === k() }}
-                    focusVisibleStyle={focusRing}
+                    focusVisibleStyle={focusRing()}
                     onPress={() => changeFile(k())}
-                    hoverStyle={{ backgroundColor: pale }}
+                    hoverStyle={{ backgroundColor: colors().pale }}
                     style={{
                       ...row,
-                      backgroundColor: s.file() === k() ? soft : colors.surface,
+                      backgroundColor: s.file() === k() ? colors().soft : colors().surface,
                       padding: 6,
                       borderRadius: 4,
                     }}
                   >
-                    <Label text={s.file() === k() ? "›" : " "} color={accent} strong />
-                    <Label text={checked(k()) ? "✓" : "·"} color={accent} />
+                    <Label text={s.file() === k() ? "›" : " "} color={colors().accent} strong />
+                    <Label text={checked(k()) ? "✓" : "·"} color={colors().accent} />
                     <Label code fill text={files()[k()]?.filename || ""} size={12} />
-                    <Label text={"+" + files()[k()]?.additions} color={colors.addition} />
-                    <Label text={"−" + files()[k()]?.deletions} color={colors.deletion} />
+                    <Label text={"+" + files()[k()]?.additions} color={colors().addition} />
+                    <Label text={"−" + files()[k()]?.deletions} color={colors().deletion} />
                   </View>
                 )}
               </Each>
               <If when={!visible().length && !s.loading() && s.diffReady()}>
                 <Label
-                  color={muted}
+                  color={colors().muted}
                   text={
                     filter()
                       ? `No files match “${filter()}”.`
@@ -978,7 +972,7 @@ function Changes(props: { s: Store }) {
               </If>
             </View>
             <If when={showThreads() && comments().length > 0}>
-              <Scroll style={{ maxHeight: 145, ...rule }} contentStyle={{ ...pad, gap: 8 }}>
+              <Scroll style={{ maxHeight: 145, ...rule() }} contentStyle={{ ...pad, gap: 8 }}>
                 <Each of={comments()}>
                   {(e) => (
                     <View style={{ gap: 4 }}>
@@ -1021,11 +1015,11 @@ function Changes(props: { s: Store }) {
             }
           >
             <If when={!file()?.patch}>
-              <Label text="Patch unavailable or binary. Open the file on GitHub." color={muted} />
+              <Label text="Patch unavailable or binary. Open the file on GitHub." color={colors().muted} />
             </If>
             <If when={file()?.patch && !diff().length}>
               <Label
-                color={muted}
+                color={colors().muted}
                 text={find() ? `No lines match “${find()}”.` : "No sections match the review filters."}
               />
               <Button label="Clear filters" on={clearFilters} />
@@ -1053,27 +1047,27 @@ function Changes(props: { s: Store }) {
                   }
                   focusable={!incremental() && !!(l().next || l().old)}
                   onPress={() => selectLine(l())}
-                  focusVisibleStyle={focusRing}
-                  hoverStyle={{ backgroundColor: colors.lineHover }}
+                  focusVisibleStyle={focusRing()}
+                  hoverStyle={{ backgroundColor: colors().lineHover }}
                   style={{
                     ...row,
                     gap: 6,
                     paddingHorizontal: 8,
                     paddingVertical: 3,
                     backgroundColor: l().text.startsWith("+")
-                      ? colors.addedSurface
+                      ? colors().addedSurface
                       : l().text.startsWith("-")
-                        ? colors.deletedSurface
+                        ? colors().deletedSurface
                         : l().text.startsWith("@@")
-                          ? colors.sectionSurface
-                          : colors.surface,
+                          ? colors().sectionSurface
+                          : colors().surface,
                   }}
                 >
                   <View style={{ width: 35 }}>
-                    <Label code color={muted} size={11} text={String(l().old || "")} />
+                    <Label code color={colors().muted} size={11} text={String(l().old || "")} />
                   </View>
                   <View style={{ width: 35 }}>
-                    <Label code color={muted} size={11} text={String(l().next || "")} />
+                    <Label code color={colors().muted} size={11} text={String(l().next || "")} />
                   </View>
                   <Label fill code size={12} text={l().text || " "} />
                   <If when={!incremental() && l().text.startsWith("@@")}>
@@ -1100,7 +1094,7 @@ function Changes(props: { s: Store }) {
                         : "Choose a line to start a review comment."
                   }
                   size={12}
-                  color={muted}
+                  color={colors().muted}
                 />
               </View>
             }
@@ -1136,7 +1130,7 @@ function Changes(props: { s: Store }) {
                 </If>
               </View>
               <If when={!validRange()}>
-                <Label color={danger} text="Select a continuous range on the same side of this section." />
+                <Label color={colors().danger} text="Select a continuous range on the same side of this section." />
               </If>
               <Field
                 multi
@@ -1202,7 +1196,7 @@ function Review(props: { s: Store }) {
   return (
     <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 14 }}>
       <Label
-        color={muted}
+        color={colors().muted}
         text={countText(unresolved(), "{count} unresolved thread", "{count} unresolved threads")}
       />
       <Label strong size={15} text={"Pending comments · " + i().drafts.length} />
@@ -1216,11 +1210,11 @@ function Review(props: { s: Store }) {
       </If>
       <Each of={i().drafts}>
         {(c, k) => (
-          <View style={{ ...rule, gap: 8, paddingBottom: 10 }}>
+          <View style={{ ...rule(), gap: 8, paddingBottom: 10 }}>
             <Label
               code
               text={c().path + "  L" + (c().start ? c().start + "–" : "") + c().line}
-              color={accent}
+              color={colors().accent}
             />
             <If when={editing() === k()} else={<Label text={c().body} />}>
               <Field
@@ -1286,7 +1280,7 @@ function Review(props: { s: Store }) {
       </Each>
       <If when={stale()}>
         <Label
-          color={danger}
+          color={colors().danger}
           text="Code changed. Reposition outdated drafts on the current commit before submitting."
         />
       </If>
@@ -1329,7 +1323,7 @@ function Review(props: { s: Store }) {
           </Each>
         </View>
       </If>
-      <Label text={"Reviewers · " + (d()?.reviewers.join(", ") || "None requested")} color={muted} />
+      <Label text={"Reviewers · " + (d()?.reviewers.join(", ") || "None requested")} color={colors().muted} />
       <View style={wrap}>
         <If when={d()?.state === "open"}>
           <If when={d()?.reviewers.length}>
@@ -1354,7 +1348,7 @@ function Review(props: { s: Store }) {
         <Label strong size={15} text={"Merge into " + d()?.base} />
         <Label
           text={[d()?.mergeable, d()?.decision, d()?.checks].filter(Boolean).join("  ·  ")}
-          color={muted}
+          color={colors().muted}
         />
         <View style={wrap}>
           <If
@@ -1421,7 +1415,7 @@ function Manage(props: { s: Store }) {
       </If>
       <If when={i().meta}>
         {(m) => (
-          <View style={{ gap: 8, ...rule, paddingBottom: 12 }}>
+          <View style={{ gap: 8, ...rule(), paddingBottom: 12 }}>
             <View style={row}>
               <Button label="Labels" on={() => s.draft("Labels", m().labels.join("\n"))} />
               <Label fill text={m().labels.join(", ") || "None"} />
@@ -1497,14 +1491,14 @@ function Manage(props: { s: Store }) {
           <Button label="Wake now" on={() => local(() => (i().until = 0))} />
         </If>
       </View>
-      <If when={i().tid} else={<Label color={muted} text="No matching GitHub notification thread." />}>
+      <If when={i().tid} else={<Label color={colors().muted} text="No matching GitHub notification thread." />}>
         <Label
           strong
           text={
             "GitHub notification · " + (i().githubMuted ? "Muted" : i().remoteUnread ? "Unread" : "Read")
           }
         />
-        <Label color={muted} text={"Reason · " + i().reason?.replaceAll("_", " ")} />
+        <Label color={colors().muted} text={"Reason · " + i().reason?.replaceAll("_", " ")} />
         <View style={wrap}>
           <Each
             of={
@@ -1517,7 +1511,7 @@ function Manage(props: { s: Store }) {
       </If>
       <Label
         text="Reading on GitHub keeps your local feedback queue. Done on GitHub also clears the displayed local updates."
-        color={muted}
+        color={colors().muted}
       />
     </Scroll>
   )
@@ -1541,7 +1535,7 @@ function IssueHeader(props: { s: Store; small: boolean }) {
               <Label
                 text={i().repo + (i().number ? "  #" + i().number : "")}
                 size={13}
-                color={muted}
+                color={colors().muted}
                 strong
               />
             </View>
@@ -1576,7 +1570,7 @@ function IssueHeader(props: { s: Store; small: boolean }) {
       <View
         role="tablist"
         accessibilityLabel="Conversation"
-        style={{ ...wrap, ...rule, paddingHorizontal: 14, paddingBottom: 8 }}
+        style={{ ...wrap, ...rule(), paddingHorizontal: 14, paddingBottom: 8 }}
       >
         <Each of={["Discussion", "Manage"]}>
           {(t) => (
@@ -1614,7 +1608,7 @@ export function Reader(props: { s: Store }) {
   const small = signal(false)
   return (
     <Scroll
-      style={{ flex: 1, backgroundColor: colors.surface }}
+      style={{ flex: 1, backgroundColor: colors().surface }}
       scrollbar={scrollbar("Scroll conversation")}
       testID="reader"
       onLayout={({ bounds }) => small.set(bounds.size.height < 550 || bounds.size.width < 500)}
@@ -1631,12 +1625,12 @@ export function Reader(props: { s: Store }) {
         />
       </If>
       <If when={s.loading() || s.outcome() || d()?.warning}>
-        <View style={{ padding: 10, backgroundColor: pale }}>
+        <View style={{ padding: 10, backgroundColor: colors().pale }}>
           <If when={s.outcome() && pull() && !s.loading()}>
             <Button label="Retry" on={() => s.refresh(i())} />
           </If>
           <Label
-            color={s.loading() ? accent : danger}
+            color={s.loading() ? colors().accent : colors().danger}
             text={s.loading() || s.outcome() || d()?.warning || ""}
           />
         </View>

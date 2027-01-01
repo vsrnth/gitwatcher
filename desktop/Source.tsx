@@ -5,16 +5,12 @@ import { type Store, message } from "./store"
 import { ago, Avatar, Icon, Stats } from "./PullRequest"
 import type { PullCommit } from "./model"
 import {
-  edge,
+  colors,
   focusRing,
   scrollbar,
   Button,
   Field,
   Label,
-  muted,
-  accent,
-  danger,
-  pale,
   rule,
   row,
   pad,
@@ -126,7 +122,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
       </View>
       <If when={loading() || error()}>
         <View style={pad} role={error() ? "alert" : "status"} accessibilityLiveRegion="polite">
-          <Label color={error() ? danger : muted} text={error() || loading()} />
+          <Label color={error() ? colors().danger : colors().muted} text={error() || loading()} />
         </View>
       </If>
       <If
@@ -138,7 +134,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
         }
       >
         <View style={{ ...wrap, paddingHorizontal: 14 }}>
-          <Label fill color={muted} text={`No matches for “${query()}”.`} />
+          <Label fill color={colors().muted} text={`No matches for “${query()}”.`} />
           <Button label="Clear search" on={() => query.set("")} />
         </View>
       </If>
@@ -158,7 +154,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
                     />
                   )}
                 </If>
-                <Label color={muted} code size={11} text={String(l().n)} />
+                <Label color={colors().muted} code size={11} text={String(l().n)} />
                 <Label fill code text={l().line || " "} size={12} />
               </View>
             )}
@@ -168,7 +164,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
         <Scroll style={{ flex: 1, minHeight: 144 }} contentStyle={{ ...pad, gap: 12 }}>
           <Each of={visibleHistory()}>
             {(c) => (
-              <View style={{ ...row, ...rule, paddingBottom: 10 }}>
+              <View style={{ ...row, ...rule(), paddingBottom: 10 }}>
                 <Label fill text={c().title} />
                 <Button label={c().sha.slice(0, 8) + " ↗"} on={() => s.open(c().url)} />
               </View>
@@ -255,13 +251,13 @@ export function Commits(p: { s: Store; timeline: boolean; newest: boolean }) {
           </View>
         </If>
         <If when={s.diffReady() && !entries().length}>
-          <Label text={p.timeline ? "No activity yet." : "No commits available."} color={muted} />
+          <Label text={p.timeline ? "No activity yet." : "No commits available."} color={colors().muted} />
         </If>
         <Each of={entries()}>
           {(entry, index) => (
             <View style={{ ...row, alignItems: "stretch", gap: 14 }}>
               <View style={{ width: 30, alignItems: "center" }}>
-                <View style={{ height: 16, width: 1, backgroundColor: index() ? edge : "transparent" }} />
+                <View style={{ height: 16, width: 1, backgroundColor: index() ? colors().edge : "transparent" }} />
                 <If
                   when={entry().author && (entry().commit || entry().url)}
                   else={
@@ -276,7 +272,7 @@ export function Commits(p: { s: Store; timeline: boolean; newest: boolean }) {
                   style={{
                     flex: 1,
                     width: 1,
-                    backgroundColor: index() === entries().length - 1 ? "transparent" : edge,
+                    backgroundColor: index() === entries().length - 1 ? "transparent" : colors().edge,
                   }}
                 />
               </View>
@@ -313,26 +309,26 @@ export function Commits(p: { s: Store; timeline: boolean; newest: boolean }) {
                           cursor: "pointer",
                           borderRadius: 4,
                         }}
-                        hoverStyle={{ backgroundColor: pale }}
-                        focusVisibleStyle={focusRing}
+                        hoverStyle={{ backgroundColor: colors().pale }}
+                        focusVisibleStyle={focusRing()}
                       >
-                        <Label code size={12} color={accent} text={c().sha.slice(0, 8)} />
+                        <Label code size={12} color={colors().accent} text={c().sha.slice(0, 8)} />
                       </View>
                     )}
                   </If>
-                  <Label color={muted} size={12} text={ago(entry().time, s.now())} />
+                  <Label color={colors().muted} size={12} text={ago(entry().time, s.now())} />
                   <If when={entry().url}>
                     <Button small label="GitHub ↗" on={() => s.open(entry().url!)} />
                   </If>
                 </View>
                 <If when={entry().commit?.sha === chosen()}>
                   <If when={status()}>
-                    <Label color={muted} text={status()} />
+                    <Label color={colors().muted} text={status()} />
                   </If>
                   <Each of={rows()}>
                     {(f) => (
-                      <View selectable style={{ backgroundColor: pale, padding: 10, gap: 6 }}>
-                        <Label text={f().filename} color={accent} code />
+                      <View selectable style={{ backgroundColor: colors().pale, padding: 10, gap: 6 }}>
+                        <Label text={f().filename} color={colors().accent} code />
                         <Label text={f().patch || "No patch available"} code size={12} />
                       </View>
                     )}

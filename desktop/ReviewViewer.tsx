@@ -3,7 +3,7 @@ import type { WebViewRef } from "nsh/types"
 import asset from "./review.html?url"
 import { reviewAction } from "./reviewBridge"
 import type { ReviewPage } from "./reviewPage"
-import { Label, muted } from "./ui"
+import { colors, Label } from "./ui"
 
 export function ReviewViewer(props: {
   page: () => ReviewPage
@@ -68,7 +68,7 @@ export function ReviewViewer(props: {
   }
 
   return (
-    <If when={html()} else={<Label text="Loading changes…" color={muted} />}>
+    <If when={html()} else={<Label text="Loading changes…" color={colors().muted} />}>
       <WebView
         ref={(node) => {
           view = node
