@@ -215,3 +215,61 @@ test("switching panes at 200 percent zoom preserves the editor and returns to th
   await app.press("Confirm submit review")
   await app.waitFor("Pending comments · 0")
 })
+
+const zoomed = { width: 320, height: 680, uiScale: 2 }
+
+test("repository results remain reachable below wrapped filters at minimum size and 200% zoom", async () => {
+  const app = await open("./Demo.tsx", zoomed)
+  await app.press("Folders")
+  await app.press("Repositories")
+  const filter = app.layout("label:Filter loaded repositories")!
+  expect(filter.x + filter.width <= zoomed.width).toBe(true)
+  await app.scroll("id:repositories", 320)
+  expect(app.layout("text:studio/desktop")?.clipped).toBe(false)
+})
+
+test("full file retains a source viewport below wrapped controls at 200% zoom", async () => {
+  const app = await open("./Demo.tsx", { ...desktop, uiScale: 2 })
+  await app.press("Changes 1")
+  await app.press("Full file")
+  await app.setViewport(zoomed.width, zoomed.height)
+  await app.scroll("id:reader", 1200)
+  expect(app.layout("text:function save() {")?.clipped).toBe(false)
+})
+
+test("long inbox group names share the row with a complete group action", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Settings")
+  await app.type("id:group-name", "Infrastructure and deployment requests")
+  await app.type("id:rule", "*")
+  await app.press("Add rule")
+  const group = app.layout("▾ Infrastructure and deployment requests")!
+  const action = app.layout("Done group")!
+  expect(group.clipped).toBe(false)
+  expect(action.clipped).toBe(false)
+  expect(group.x + group.width <= action.x || group.y + group.height <= action.y).toBe(true)
+  await app.press("Done group")
+  await app.waitFor("Mark 6 items done locally")
+})
+
+test("item count and GitHub batch option fit at minimum size and 200% zoom", async () => {
+  const app = await open("./Demo.tsx", zoomed)
+  await app.press("List")
+  const count = app.layout("text:6 items")!
+  expect(count.width > count.height).toBe(true)
+  await app.scroll("id:list-controls", 320)
+  await app.press("Done all")
+  await app.scroll("id:list-controls", 320)
+  expect(app.layout("Also mark done on GitHub…")?.clipped).toBe(false)
+  await app.press("Also mark done on GitHub…")
+  await app.waitFor("Mark 6 threads done on GitHub")
+})
+
+test("draft status and comment action stay visible as the composer wraps", async () => {
+  const app = await open("./Demo.tsx", zoomed)
+  await app.type("id:comment", "Draft")
+  const status = app.layout("text:Draft · local only")!
+  expect(status.clipped).toBe(false)
+  expect(status.width > status.height).toBe(true)
+  expect(app.layout("label:Comment")?.clipped).toBe(false)
+})

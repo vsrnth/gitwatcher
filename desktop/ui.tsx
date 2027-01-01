@@ -19,7 +19,7 @@ export function scrollbar(label: string): ScrollbarTheme {
     mode: "always",
     vertical: {
       accessibilityLabel: label,
-      style: { position: "absolute", right: 0, top: 0, bottom: 0, width: 9, padding: 2 },
+      style: { position: "absolute", end: 0, top: 0, bottom: 0, width: 9, padding: 2 },
       thumbStyle: { borderRadius: 3, backgroundColor: muted },
     },
   }
@@ -30,6 +30,7 @@ export function Label(p: {
   color?: string
   size?: number
   fill?: boolean
+  grow?: boolean
   lines?: number
   code?: boolean
 }) {
@@ -39,7 +40,8 @@ export function Label(p: {
         fontSize: p.size || 13,
         fontWeight: p.strong ? 600 : 400,
         color: p.color || ink,
-        flex: p.fill ? 1 : undefined,
+        flex: p.fill ? 1 : p.grow ? "auto" : undefined,
+        maxWidth: p.grow ? "100%" : undefined,
         numberOfLines: p.lines,
         fontFamily: p.code ? "Menlo" : undefined,
       }}

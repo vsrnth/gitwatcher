@@ -445,8 +445,8 @@ function Entry(p: { s: Store; item: Item }) {
         gap: 7,
         cursor: "pointer",
         backgroundColor: s.selection() === i().key ? "#e8f5f0" : "#ffffff",
-        borderLeftWidth: 3,
-        borderLeftColor: s.selection() === i().key ? accent : "transparent",
+        borderStartWidth: 3,
+        borderStartColor: s.selection() === i().key ? accent : "transparent",
       }}
     >
       <View style={row}>
@@ -764,8 +764,8 @@ export function Workspace(props: { s: Store }) {
             display: visible("Folders") ? "flex" : "none",
             width: compact() ? "100%" : 202 * scale(),
             backgroundColor: "#f2f6f4",
-            borderRightWidth: 1,
-            borderRightColor: edge,
+            borderEndWidth: 1,
+            borderEndColor: edge,
             padding: 12,
             gap: 10,
           }}
@@ -777,7 +777,7 @@ export function Workspace(props: { s: Store }) {
           </View>
           <Scroll
             style={{ flex: 1 }}
-            contentStyle={{ gap: 3, paddingRight: 9 }}
+            contentStyle={{ gap: 3, paddingEnd: 9 }}
             scrollbar={scrollbar("Scroll folders")}
           >
             <Each of={folders}>
@@ -881,15 +881,22 @@ export function Workspace(props: { s: Store }) {
             flexDirection: "column",
             display: visible("List") ? "flex" : "none",
             width: compact() ? "100%" : 323 * scale(),
-            borderRightWidth: 1,
-            borderRightColor: edge,
+            borderEndWidth: 1,
+            borderEndColor: edge,
           }}
         >
-          <View style={{ ...rule, padding: 14, gap: 12 }}>
+          <Scroll
+            testID="list-controls"
+            style={{ ...rule, maxHeight: "65%" }}
+            contentStyle={{ padding: 14, gap: 12 }}
+            scrollbar={scrollbar("Scroll list controls")}
+          >
             <View style={wrap}>
-              <Label fill text={s.folder()} strong size={18} />
-              <Button label="Issue +" on={() => s.panel.set("Create issue")} />
-              <Button label="New PR" primary on={() => s.panel.set("Create")} />
+              <Label grow text={s.folder()} strong size={18} />
+              <View style={{ ...wrap, maxWidth: "100%" }}>
+                <Button label="Issue +" on={() => s.panel.set("Create issue")} />
+                <Button label="New PR" primary on={() => s.panel.set("Create")} />
+              </View>
             </View>
             <View style={row}>
               <Field
@@ -907,30 +914,35 @@ export function Workspace(props: { s: Store }) {
               else={
                 <View style={wrap}>
                   <Label
-                    fill
+                    grow
                     text={rows().length + (rows().length === 1 ? " item" : " items")}
                     color={muted}
                     size={12}
                   />
-                  <If when={rows().some((i) => i.tid && i.remoteUnread)}>
+                  <View style={{ ...wrap, maxWidth: "100%" }}>
+                    <If when={rows().some((i) => i.tid && i.remoteUnread)}>
+                      <Button
+                        small
+                        label="Read all ↗"
+                        hint="Mark matching threads read on GitHub"
+                        on={() => prepare("Read on GitHub")}
+                      />
+                    </If>
                     <Button
                       small
-                      label="Read all ↗"
-                      hint="Mark matching threads read on GitHub"
-                      on={() => prepare("Read on GitHub")}
+                      label="Done all"
+                      disabled={!rows().length}
+                      on={() => prepare("Done locally")}
                     />
-                  </If>
-                  <Button
-                    small
-                    label="Done all"
-                    disabled={!rows().length}
-                    on={() => prepare("Done locally")}
-                  />
+                  </View>
                 </View>
               }
             >
               {(b) => (
-                <View style={{ gap: 8 }}>
+                <View
+                  ref={(node) => node.reveal({ vertical: "nearest", animated: false })}
+                  style={{ gap: 8 }}
+                >
                   <Label
                     text={b().scope + (b().action === "Done locally" ? "" : " · @" + s.login())}
                     strong
@@ -955,7 +967,7 @@ export function Workspace(props: { s: Store }) {
                 </View>
               )}
             </If>
-          </View>
+          </Scroll>
           <List
             ref={(node) => {
               listRef = node
@@ -970,13 +982,17 @@ export function Workspace(props: { s: Store }) {
               <If
                 when={d().item}
                 else={
-                  <View style={{ ...row, padding: 10, backgroundColor: pale }}>
-                    <Button
-                      small
-                      label={(d().collapsed ? "▸ " : "▾ ") + (d().name || "Other")}
-                      on={() => collapse(d().name || "")}
-                    />
-                    <Label fill text={String(d().size)} color={muted} />
+                  <View style={{ ...wrap, padding: 10, backgroundColor: pale }}>
+                    <View style={{ ...row, flexGrow: 1, flexBasis: 120 * scale(), flexShrink: 1 }}>
+                      <View style={{ flexShrink: 1 }}>
+                        <Button
+                          small
+                          label={(d().collapsed ? "▸ " : "▾ ") + (d().name || "Other")}
+                          on={() => collapse(d().name || "")}
+                        />
+                      </View>
+                      <Label text={String(d().size)} color={muted} />
+                    </View>
                     <Button small label="Done group" on={() => prepare("Done locally", d().name)} />
                   </View>
                 }

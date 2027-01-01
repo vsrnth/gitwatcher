@@ -10,6 +10,16 @@ declare global {
 const el = (id: string) => document.getElementById(id)!
 const narrow = matchMedia("(max-width:580px)")
 const divider = el("divider")
+const toolbar = el("toolbar")
+new ResizeObserver(() => {
+  document.body.style.setProperty("--toolbar-bottom", toolbar.getBoundingClientRect().bottom + "px")
+}).observe(toolbar)
+const detail = el("detail") as HTMLDialogElement
+function showDetail(heading: string, text: string) {
+  el("detail-heading").textContent = heading
+  el("detail-text").textContent = text
+  detail.showModal()
+}
 function collapse(closed: boolean) {
   document.body.classList.toggle("closed", closed)
   el("toggle").setAttribute("aria-expanded", String(!closed))
@@ -18,7 +28,7 @@ collapse(narrow.matches)
 narrow.onchange = () => collapse(narrow.matches)
 el("toggle").onclick = () => collapse(!document.body.classList.contains("closed"))
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && narrow.matches) collapse(true)
+  if (e.key === "Escape" && narrow.matches && !detail.open) collapse(true)
 })
 function resize(width: number) {
   const max = Math.max(160, innerWidth - 300)
@@ -32,16 +42,22 @@ resize(el("tree").offsetWidth || 220)
 window.onresize = () => {
   if (!narrow.matches) resize(Number(divider.getAttribute("aria-valuenow")))
 }
+const inlineDirection = () => (getComputedStyle(divider).direction === "rtl" ? -1 : 1)
+let initialX = 0
+let initialWidth = 0
 divider.onpointerdown = (e) => {
+  initialX = e.clientX
+  initialWidth = el("tree").offsetWidth
   divider.setPointerCapture(e.pointerId)
   e.preventDefault()
 }
 divider.onpointermove = (e) => {
-  if (divider.hasPointerCapture(e.pointerId)) resize(e.clientX)
+  if (!divider.hasPointerCapture(e.pointerId)) return
+  resize(initialWidth + (e.clientX - initialX) * inlineDirection())
 }
 divider.onkeydown = (e) => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
-  resize(divider.offsetLeft + (e.key === "ArrowLeft" ? -16 : 16))
+  resize(el("tree").offsetWidth + (e.key === "ArrowLeft" ? -16 : 16) * inlineDirection())
   e.preventDefault()
 }
 
@@ -138,9 +154,15 @@ const code = new CodeView({
     const section = Number(item.id)
     const header = document.createElement("div")
     header.className = "section"
+    const spec = item.fileDiff.hunks[0].hunkSpecs?.trim() || "Section " + (section + 1)
+    const disclosure = document.createElement("button")
+    disclosure.setAttribute("aria-haspopup", "dialog")
+    disclosure.onclick = () => showDetail("Section " + (section + 1), spec)
     const label = document.createElement("span")
-    label.textContent = item.fileDiff.hunks[0].hunkSpecs?.trim() || "Section " + (section + 1)
-    header.append(label)
+    label.dir = "ltr"
+    label.textContent = spec
+    disclosure.append(label)
+    header.append(disclosure)
     if (!state?.readOnly) {
       const button = document.createElement("button")
       button.textContent = state?.sections[section]?.reviewed ? "Unmark section" : "Review section"
@@ -171,19 +193,25 @@ el("find").onclick = () => code.openSearch({ mode: "find", scope: "all" })
 
 function render(page: ReviewPage) {
   const previous = state
-  updateTree(page)
-  state = page
   const changed =
     previous?.path !== page.path || previous.patch !== page.patch || previous.readOnly !== page.readOnly
+  if (changed || previous?.previous !== page.previous) {
+    detail.close()
+    const path = el("path")
+    const full = page.previous ? page.previous + " → " + page.path : page.path
+    path.querySelector("span")!.textContent = page.previous ? "↪ " + page.path : page.path
+    path.title = full
+    path.setAttribute("aria-label", full)
+    path.onclick = () => showDetail(page.previous ? "Renamed file" : "File path", full)
+  }
+  updateTree(page)
+  state = page
   if (changed || JSON.stringify(page.sections) !== JSON.stringify(previous?.sections)) {
     if (changed) {
       code.closeSearch()
       code.reset()
       layout(split)
     }
-    const path = page.previous ? page.previous + " → " + page.path : page.path
-    el("path").textContent = path
-    el("path").title = path
     // Each review section is a virtualized item. Keep original GitHub coordinates
     // and IDs even when reviewed/unreviewed filters hide intermediate hunks.
     const items: CodeViewDiffItem[] = []

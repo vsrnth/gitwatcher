@@ -82,9 +82,9 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
     history().filter((c) => c.title.toLowerCase().includes(query().toLowerCase())),
   )
   return (
-    <View style={{ flex: 1, gap: 10 }}>
+    <View style={{ flexGrow: 1, gap: 10 }}>
       <View style={{ ...wrap, ...pad }}>
-        <View style={{ flex: 1, minWidth: 140 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140 }}>
           <Label code text={path} size={12} />
         </View>
         <Button label="Back to patch" on={p.close} />
@@ -128,7 +128,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
       <If
         when={mode() === "History"}
         else={
-          <List style={{ flex: 1 }} each={visible()} estimatedItemSize={24}>
+          <List style={{ flex: 1, minHeight: 144 }} each={visible()} estimatedItemSize={24}>
             {(l) => (
               <View style={{ ...row, paddingHorizontal: 12, paddingVertical: 3 }}>
                 <If when={mode() === "Blame" ? blame()[l().n] : undefined}>
@@ -148,7 +148,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
           </List>
         }
       >
-        <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
+        <Scroll style={{ flex: 1, minHeight: 144 }} contentStyle={{ ...pad, gap: 12 }}>
           <Each of={visibleHistory()}>
             {(c) => (
               <View style={{ ...row, ...rule, paddingBottom: 10 }}>

@@ -238,6 +238,8 @@ export function Confirm(props: { s: Store }) {
 function Discussion(props: { s: Store }) {
   const s = props.s
   let composer: import("nsh/types").ViewRef
+  let composing = false
+  const revealComposer = () => composer.reveal({ vertical: "nearest", animated: false })
   const i = s.picked,
     filter = signal("All")
   const original = signal(""),
@@ -418,7 +420,16 @@ function Discussion(props: { s: Store }) {
           ref={(node) => {
             composer = node
           }}
-          onFocusIn={() => composer.reveal({ vertical: "nearest", animated: false })}
+          onFocusIn={() => {
+            composing = true
+            revealComposer()
+          }}
+          onFocusOut={() => {
+            composing = false
+          }}
+          onLayout={() => {
+            if (composing) revealComposer()
+          }}
           style={{ ...pad, gap: 8, borderTopWidth: 1, borderTopColor: edge }}
         >
           <If
@@ -440,20 +451,22 @@ function Discussion(props: { s: Store }) {
               <Markdown s={s} body={i().note || ""} />
             </Scroll>
           </If>
-          <View style={row}>
+          <View style={wrap}>
             <Button
               small
               label={preview() ? "Write" : "Preview"}
               disabled={!preview() && !i().note}
               on={() => preview.set(!preview())}
             />
-            <Label fill size={11} color={muted} text={i().note ? "Draft · local only" : ""} />
-            <Button
-              primary
-              label="Comment"
-              disabled={!i().note?.trim()}
-              on={() => s.draft("Comment", i().note)}
-            />
+            <Label grow size={11} color={muted} text={i().note ? "Draft · local only" : ""} />
+            <View style={{ marginStart: "auto", maxWidth: "100%" }}>
+              <Button
+                primary
+                label="Comment"
+                disabled={!i().note?.trim()}
+                on={() => s.draft("Comment", i().note)}
+              />
+            </View>
           </View>
         </View>
       </If>

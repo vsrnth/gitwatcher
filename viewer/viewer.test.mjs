@@ -19,7 +19,7 @@ const fixture = {
   ],
 }
 
-test("offline WebKit review", async (t) => {
+async function openViewer(t) {
   const browser = await webkit.launch()
   t.after(() => browser.close())
   const p = await browser.newPage({ viewport: { width: 820, height: 420 } })
@@ -48,11 +48,23 @@ test("offline WebKit review", async (t) => {
     assert.equal((await last()).type, "rendered")
   }
   const last = () => p.evaluate(() => window.events.at(-1))
+  t.after(() => assert.deepEqual(errors, []))
+  return {
+    p, render, last,
+    get revision() {
+      return revision
+    },
+  }
+}
+
+test("offline WebKit review", async (t) => {
+  const viewer = await openViewer(t)
+  const { p, render, last } = viewer
   await render(fixture)
   await p.locator('[data-line="8"]').first().click()
-  assert.deepEqual(await last(), { type: "line", revision, side: "LEFT", start: 8, end: 8 })
+  assert.deepEqual(await last(), { type: "line", revision: viewer.revision, side: "LEFT", start: 8, end: 8 })
   await p.locator('[data-line="8"]').last().click()
-  assert.deepEqual(await last(), { type: "line", revision, side: "RIGHT", start: 8, end: 8 })
+  assert.deepEqual(await last(), { type: "line", revision: viewer.revision, side: "RIGHT", start: 8, end: 8 })
   await render({ ...fixture, selection: { section: 0, side: "RIGHT", start: 8, end: 8 } })
   await p.locator('[data-line="8"][data-selected-line]').waitFor()
   await p.click("#split")
@@ -62,9 +74,9 @@ test("offline WebKit review", async (t) => {
   assert.ok(added.x > old.x && old.y === added.y)
   const gutter = (n) => p.locator('[data-column-number="' + n + '"]').last()
   await gutter(9).dragTo(gutter(7))
-  assert.deepEqual(await last(), { type: "line", revision, side: "RIGHT", start: 7, end: 9 })
+  assert.deepEqual(await last(), { type: "line", revision: viewer.revision, side: "RIGHT", start: 7, end: 9 })
   await p.getByText("Review section", { exact: true }).click()
-  assert.deepEqual(await last(), { type: "section", revision, section: 0 })
+  assert.deepEqual(await last(), { type: "section", revision: viewer.revision, section: 0 })
   const reviewed = {
     ...fixture,
     files: fixture.files.map((f) => ({ ...f, reviewed: true })),
@@ -75,13 +87,13 @@ test("offline WebKit review", async (t) => {
   assert.equal(await p.locator("file-tree-container").count(), 1)
   await render({ ...fixture, sections: [{ visible: false, reviewed: true }, fixture.sections[1]] })
   await p.getByText("Unmark section", { exact: true }).click()
-  assert.deepEqual(await last(), { type: "section", revision, section: 1 })
+  assert.deepEqual(await last(), { type: "section", revision: viewer.revision, section: 1 })
   assert.equal(await p.locator('[data-line="8"]').count(), 0)
   await p.click("#find")
   await p.locator("input").first().fill("abc")
   await p.keyboard.press("Escape")
   await p.getByText("store.ts", { exact: true }).click()
-  assert.deepEqual(await last(), { type: "file", revision, path: "src/store.ts" })
+  assert.deepEqual(await last(), { type: "file", revision: viewer.revision, path: "src/store.ts" })
   await render({
     ...fixture,
     path: "src/store.ts",
@@ -91,7 +103,7 @@ test("offline WebKit review", async (t) => {
   })
   await p.locator('[data-line="1"]').click()
   assert.equal((await last()).type, "rendered")
-  assert.equal(await p.locator(".section button").count(), 0)
+  assert.equal(await p.locator('.section button:not([aria-haspopup])').count(), 0)
   assert.equal(await p.locator("img").count(), 0)
   await render({
     ...fixture,
@@ -100,12 +112,12 @@ test("offline WebKit review", async (t) => {
     sections: [{ visible: true, reviewed: false }],
   })
   await p.locator('[data-line="1"]').click()
-  assert.deepEqual(await last(), { type: "line", revision, side: "RIGHT", start: 1, end: 1 })
+  assert.deepEqual(await last(), { type: "line", revision: viewer.revision, side: "RIGHT", start: 1, end: 1 })
   await p.setViewportSize({ width: 320, height: 380 })
   await p.locator("#tree").waitFor({ state: "hidden" })
   await p.click("#toggle")
   await p.getByText("README.md", { exact: true }).click()
-  assert.deepEqual(await last(), { type: "file", revision, path: "README.md" })
+  assert.deepEqual(await last(), { type: "file", revision: viewer.revision, path: "README.md" })
   await render({ ...fixture, path: "README.md", patch: undefined, sections: [] })
   await p.getByText(/Patch unavailable/).waitFor()
   assert.equal(await p.locator("[data-line]").count(), 0)
@@ -119,5 +131,81 @@ test("offline WebKit review", async (t) => {
   assert.ok((await p.locator("[data-line]").count()) < 2000)
   await p.locator("#diff").evaluate((node) => (node.scrollTop = node.scrollHeight))
   await p.locator('[data-line="2000"]').waitFor()
-  assert.deepEqual(errors, [])
+})
+
+test("expanded toolbar labels wrap above the file drawer", async (t) => {
+  const { p, render } = await openViewer(t)
+  await render(fixture)
+  await p.setViewportSize({ width: 320, height: 380 })
+  await p.locator("#tree").waitFor({ state: "hidden" })
+  for (const labels of [
+    ["Dateien", "Suchen", "Vereinheitlicht", "Nebeneinander"],
+    ["[Fïlës~~~~]", "[Fïnd~~~]", "[Ünïfïëd~~~~~]", "[Splït~~~~]"],
+  ]) {
+    await p.locator("#toggle, #find, #unified, #split").evaluateAll((buttons, labels) => {
+      buttons.forEach((button, i) => (button.textContent = labels[i]))
+    }, labels)
+    const path = await p.locator("#path span").boundingBox()
+    assert.ok(path.width > 90)
+    for (const button of await p.locator("#toolbar button").all()) {
+      const box = await button.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= 320)
+    }
+    await p.click("#toggle")
+    await p.locator("#tree").waitFor()
+    const header = await p.locator("#toolbar").boundingBox()
+    assert.equal((await p.locator("nav").boundingBox()).y, header.y + header.height)
+    await p.keyboard.press("Escape")
+  }
+})
+
+test("keyboard users can read complete renames and hunk headers", async (t) => {
+  const { p, render, last } = await openViewer(t)
+  await p.setViewportSize({ width: 320, height: 380 })
+  const previous = "src/config/production/defaults/index.ts"
+  const path = "src/config/development/defaults/index.ts"
+  const spec = "@@ -7,3 +7,3 @@ function authorizeDevelopmentAccessForUser()"
+  await render({
+    ...fixture,
+    files: [{ ...fixture.files[0], status: "renamed", path }],
+    previous,
+    path,
+    patch: fixture.patch.replace("@@ -7,3 +7,3 @@", spec),
+  })
+  for (const [trigger, text] of [
+    [p.locator("#path"), previous + " → " + path],
+    [p.locator('.section [aria-haspopup="dialog"]').first(), spec],
+  ]) {
+    await trigger.press("Enter")
+    await p.locator("dialog").waitFor()
+    assert.equal(await p.textContent("#detail-text"), text)
+    assert.ok(await p.locator("dialog").evaluate((node) => node.scrollWidth === node.clientWidth))
+    if (text === spec) await p.getByRole("button", { name: "Close", exact: true }).press("Enter")
+    else await p.keyboard.press("Escape")
+    await p.locator("dialog").waitFor({ state: "hidden" })
+    assert.ok(await trigger.evaluate((button) => button.matches(":focus")))
+    assert.equal((await last()).type, "rendered")
+  }
+})
+
+test("the divider follows arrow keys and dragging in both directions", async (t) => {
+  const { p, render } = await openViewer(t)
+  await render(fixture)
+  const divider = p.locator("#divider")
+  const width = async () => (await p.locator("nav").boundingBox()).width
+  for (const dir of ["ltr", "rtl"]) {
+    await p.evaluate((dir) => (document.documentElement.dir = dir), dir)
+    const start = await width()
+    const sign = dir === "rtl" ? -1 : 1
+    await divider.press("ArrowLeft")
+    assert.equal(await width(), start - sign * 16)
+    await divider.press("ArrowRight")
+    assert.equal(await width(), start)
+    const { x, y } = await divider.boundingBox()
+    await p.mouse.move(x, y + 50)
+    await p.mouse.down()
+    await p.mouse.move(x + 24, y + 50, { steps: 4 })
+    await p.mouse.up()
+    assert.equal(await width(), start + sign * 24)
+  }
 })
