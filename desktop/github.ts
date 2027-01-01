@@ -21,7 +21,8 @@ export async function discover() {
 type Result = { code?: number | null; stdout: string; stderr: string }
 function send(args: string[], input: string): Promise<Result> {
   return new Promise((resolve, reject) => {
-    if (input.length > 240000) throw Error("This submission is too large.")
+    if (input.length > 240000)
+      throw Error("This submission is too large. Shorten the text or split the changes and submit again.")
     const child = spawn(exe, [...args, "--input", "-"], { stdin: "pipe", timeoutMs: 30000 })
     let stdout = "",
       stderr = ""
@@ -260,7 +261,7 @@ export async function load(i: Item) {
     do {
       const [owner, repo] = i.repo.split("/")
       const d: any = (await graph(moreQuery, { owner, repo, n: i.number, cursor })).repository.pullRequest
-      if (d.headRefOid !== detail.head) throw Error("Head changed")
+      if (d.headRefOid !== detail.head) throw Error("New commits arrived. Reload the pull request.")
       detail.decision = d.reviewDecision || ""
       detail.stack = stackHeads(d.stack)
       detail.auto = d.viewerCanEnableAutoMerge
@@ -308,7 +309,8 @@ export async function changes(i: Item, head: string) {
 export const mergeActions = ["Merge", "Rebase", "Squash"]
 export const reviewActions = ["Approve", "Request changes", "Submit review"]
 export function request(i: Item, j: Job): [string, string, unknown?] {
-  if (!validRepo(i.repo) || i.key !== j.key) throw Error("Invalid target")
+  if (!validRepo(i.repo) || i.key !== j.key)
+    throw Error("The target is invalid. Open the correct repository and start the action again.")
   const base = "repos/" + i.repo,
     pr = base + "/pulls/" + i.number
   if (
@@ -317,7 +319,7 @@ export function request(i: Item, j: Job): [string, string, unknown?] {
     ) &&
     !/^\d+$/.test(j.tid || "")
   )
-    throw Error("Missing notification thread.")
+    throw Error("No notification thread found. Sync and check your GitHub notifications.")
   const thread = "notifications/threads/" + j.tid
   const mutation = (query: string, id?: string): [string, string, unknown] => [
     "graphql",
@@ -475,7 +477,7 @@ export async function execute(i: Item, j: Job, account: number, transport: typeo
     const path = j.change.path.split("/").map(encodeURIComponent).join("/")
     const file = (await transport("repos/" + i.repo + "/contents/" + path + "?ref=" + j.head)).data
     if (file.type !== "file" || file.encoding !== "base64" || file.target)
-      throw Error("Unsupported file for this suggestion.")
+      throw Error("This file does not support suggestions here. Review the change on GitHub.")
     return (await transport(...commitRequest(i, j, file.content))).data
   }
   if (
@@ -506,6 +508,8 @@ export async function execute(i: Item, j: Job, account: number, transport: typeo
   }
   const r = await transport(...request(i, j))
   if (mergeActions.includes(j.action) && !r.data?.merged)
-    throw Error("GitHub did not merge this pull request.")
+    throw Error(
+      "GitHub did not merge this pull request. Reload it and check for conflicts, failed checks or missing approvals.",
+    )
   return r.data
 }

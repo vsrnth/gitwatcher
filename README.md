@@ -35,6 +35,8 @@ Open `build/LocalGit.app`. This is a locally signed Apple silicon build. LocalGi
 
 On both platforms, closing the window keeps syncing. Private previews, launch at login and system banners start off.
 
+In narrow windows or at larger text sizes, switch between **Folders**, **List** and **Reader** at the top of the window. Select a conversation to open it in **Reader**.
+
 ## Catch comments before opening a PR
 
 1. In [GitHub notification settings](https://github.com/settings/notifications), enable delivery on GitHub for the activity you care about. Repository watch settings also affect delivery. LocalGit checks conversations separately to catch replies even when you read the GitHub notification elsewhere.
@@ -56,7 +58,7 @@ Under **Settings → Inbox groups**, the first matching rule wins. Put specific 
 
 You can also filter by `author`, `state`, `reviewer` and notification `reason`. Some fields depend on the next metadata refresh. **Notify** controls banners and **Count** controls the menu-bar and Dock badge. **Hide** suppresses both while a rule matches. Recover items under **Hidden**. Collapse a group by its header or use **Done group** to finish it.
 
-**Read all ↗** marks GitHub threads read for the filtered list, leaving local replies intact. **Done all** offers local completion or a separate GitHub confirmation. **Confirm Done on GitHub** offers to clear the matching notification when finishing one item. **Restore** and **Mark unread** apply locally. GitHub subscription changes affect other clients too.
+**Read all ↗** marks GitHub threads read for the filtered list, leaving local replies intact. **Done all** offers local completion or a separate GitHub confirmation. Check the scope and count before confirming. If the filter or affected items change, select the action again. **Confirm Done on GitHub** offers to clear the matching notification when finishing one item. **Restore** and **Mark unread** apply locally. GitHub subscription changes affect other clients too.
 
 ## Work with PRs and issues
 
@@ -64,7 +66,8 @@ You can also filter by `author`, `state`, `reviewer` and notification `reason`. 
 - **Discuss and triage.** Preview Markdown, reply, resolve or reopen review threads, edit titles and descriptions, close or reopen items, and manage labels, assignees and milestones. Use a milestone number. PRs also support requesting and removing reviewers.
 - **Review.** In **Changes**, search patches, mark files or sections reviewed and filter by review progress. **Full file** opens source, history and blame. Inspect individual commit patches or use **Since Done** after a push to compare with your last completed review. Return to **Full PR** to comment. Choose an added or context line for the right side and a deletion for the left. Draft a multiline comment or **Suggest edit**. Edit, reposition or remove drafts under **Review**, then submit a comment, approval or change request.
 - **Merge.** Inspect checks and review status, update the branch, convert to draft or mark ready. Choose a merge method, toggle auto-merge or join or leave a merge queue where available. Stack auto-merge checks each listed head before requesting GitHub auto-merge. Individual requests can succeed or fail separately.
-- **Recover.** Confirm writes before sending. GitHub permissions and repository policies determine which actions succeed. **Outbox** preserves failed and interrupted submissions. Check GitHub before retrying, especially after a timeout.
+- **Drafts.** Unsent replies, new issue and PR forms, and unfinished inline comments stay available as you navigate until you quit or switch accounts. Reopen the same form or line to resume. Choose **Add to review** to keep an inline draft on this device across restarts. Changing the review cancels its pending confirmation.
+- **Recover.** Confirm writes before sending. GitHub permissions and repository policies determine which actions succeed. **Outbox** preserves failed and interrupted submissions. Inspect the full text and inline comments and check GitHub before retrying, especially after a timeout.
 - **Navigate.** Outside text fields, J and K move between items, D opens discussion, C opens changes, ⇧L defers and ⇧D marks done. ⌘Return keeps a tab, ⌃Tab switches tabs and ⌘⇧T restores one. ⌘R refreshes subject to GitHub's polling interval.
 
 ## Coverage and limits

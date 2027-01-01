@@ -1,13 +1,28 @@
 import { Rules } from "./Rules"
 import { Repos } from "./Repos"
 import { Application } from "nsh/desktop"
-import { platform, Image, Text, View, Scroll, List, signal, computed, keymap, cleanup } from "nsh"
-import { type Store } from "./store"
+import {
+  platform,
+  Image,
+  View,
+  Scroll,
+  List,
+  signal,
+  computed,
+  effect,
+  keymap,
+  cleanup,
+  windowSize,
+  fontScale,
+} from "nsh"
+import { editor, type Store } from "./store"
 import { Reader } from "./Review"
 import {
   Button,
   Label,
   Field,
+  focusRing,
+  scrollbar,
   Pill,
   ink,
   muted,
@@ -68,13 +83,21 @@ function Settings(props: { s: Store }) {
   const s = props.s
   const b = s.box
   return (
-    <Scroll style={{ flex: 1 }} contentStyle={{ padding: 24, gap: 16 }}>
+    <Scroll
+      scrollbar={scrollbar("Scroll settings")}
+      style={{ flex: 1 }}
+      contentStyle={{ padding: 24, gap: 16 }}
+    >
       <View style={row}>
         <Label text="Notification settings" fill strong size={21} />
         <Button label="Back" on={() => s.panel.set("")} />
       </View>
       <View style={wrap}>
-        <Button active={b().alerts} label={b().alerts ? "Banners on" : "Enable banners"} on={s.enable} />
+        <Button
+          active={b().alerts}
+          label={b().alerts ? "Banners on" : "Enable banners"}
+          on={s.enable}
+        />
         <Button
           active={b().previews}
           label={b().previews ? "Hide private previews" : "Show private previews"}
@@ -116,7 +139,10 @@ function Settings(props: { s: Store }) {
         {(r, k) => (
           <View style={row}>
             <Label fill text={r()} />
-            <Button label="Stop watching" on={() => settingsChange(s, () => b().repos.splice(k(), 1))} />
+            <Button
+              label="Stop watching"
+              on={() => settingsChange(s, () => b().repos.splice(k(), 1))}
+            />
           </View>
         )}
       </Each>
@@ -180,7 +206,11 @@ function Outbox(props: { s: Store }) {
     remove.set("")
   }
   return (
-    <Scroll style={{ flex: 1 }} contentStyle={{ padding: 24, gap: 16 }}>
+    <Scroll
+      scrollbar={scrollbar("Scroll outbox")}
+      style={{ flex: 1 }}
+      contentStyle={{ padding: 24, gap: 16 }}
+    >
       <View style={row}>
         <Label text="Outbox" size={21} strong fill />
         <Button label="Back" on={() => s.panel.set("")} />
@@ -197,7 +227,65 @@ function Outbox(props: { s: Store }) {
         {(j) => (
           <View style={{ ...rule, paddingBottom: 16, gap: 10 }}>
             <Label strong text={j().action + " · " + j().key} />
-            <Label text={j().body} lines={4} />
+            <View selectable style={{ gap: 6 }}>
+              <If when={j().title}>
+                <Label strong text={j().title!} />
+              </If>
+              <If when={j().branch}>
+                <Label code text={[j().branch, j().base].filter(Boolean).join(" → ")} />
+              </If>
+              <If when={j().body}>
+                <Label text={j().body} />
+              </If>
+              <Each of={j().drafts || []}>
+                {(draft) => (
+                  <View style={{ gap: 4, padding: 10, backgroundColor: pale }}>
+                    <Label
+                      code
+                      color={accent}
+                      text={
+                        draft().path +
+                        " · " +
+                        draft().side +
+                        " L" +
+                        (draft().start ? draft().start + "–" : "") +
+                        draft().line
+                      }
+                    />
+                    <Label text={draft().body} />
+                  </View>
+                )}
+              </Each>
+              <If when={j().change}>
+                {(change) => (
+                  <View style={{ gap: 4 }}>
+                    <Label
+                      code
+                      text={change().path + " · L" + change().start + "–" + change().end}
+                    />
+                    <Label
+                      code
+                      text={change()
+                        .before.map((line) => "− " + line)
+                        .join("\n")}
+                      color={danger}
+                    />
+                    <Label
+                      code
+                      text={
+                        change().after
+                          ? change()
+                              .after.split("\n")
+                              .map((line) => "+ " + line)
+                              .join("\n")
+                          : "Delete selected lines"
+                      }
+                      color={accent}
+                    />
+                  </View>
+                )}
+              </If>
+            </View>
             <Label color={danger} text={j().status || "Sending…"} />
             <View style={wrap}>
               <Button label="View on GitHub ↗" on={() => s.open(s.box().items[j().key].url)} />
@@ -222,46 +310,71 @@ function Outbox(props: { s: Store }) {
 function Create(props: { s: Store }) {
   const s = props.s
   const issue = s.panel() === "Create issue"
-  const repo = signal(s.picked()?.repo || ""),
-    branch = signal(""),
-    base = signal("main"),
-    title = signal(""),
-    body = signal(""),
-    confirm = signal(false)
+  // Scope drafts to the repository where the form was opened. The repository
+  // field itself is editable, so its current text cannot serve as the key.
+  const origin = s.picked()?.repo || ""
+  const key = "create:" + s.panel() + ":" + origin + ":"
+  const repo = editor(s, key + "repo", origin),
+    branch = editor(s, key + "branch"),
+    base = editor(s, key + "base", "main"),
+    title = editor(s, key + "title"),
+    body = editor(s, key + "body")
+  const fields = [repo, branch, base, title, body]
+  const confirm = signal(false),
+    discard = signal(false)
+  const dirty = () =>
+    repo.value() !== origin ||
+    branch.value() ||
+    base.value() !== "main" ||
+    title.value() ||
+    body.value()
+  effect(() => {
+    for (const field of fields) field.value()
+    confirm.set(false)
+    discard.set(false)
+  })
+  function clearDraft() {
+    for (const field of fields) field.clear()
+  }
   function submit() {
     if (!confirm()) {
       confirm.set(true)
       return
     }
-    const i = ensure(s.box(), repo(), 0, "Repository", repo())
-    i.title = repo()
+    const i = ensure(s.box(), repo.value(), 0, "Repository", repo.value())
+    i.title = repo.value()
     void s.submit({
       action: issue ? "Create issue" : "Create PR",
       uid: Date.now().toString(),
       key: i.key,
-      branch: branch(),
-      base: base(),
-      body: body(),
-      title: title(),
+      branch: branch.value(),
+      base: base.value(),
+      body: body.value(),
+      title: title.value(),
     })
+    clearDraft()
     s.panel.set("Outbox")
   }
   return (
-    <View style={{ padding: 24, gap: 14 }}>
+    <Scroll
+      scrollbar={scrollbar("Scroll form")}
+      style={{ flex: 1 }}
+      contentStyle={{ padding: 24, gap: 14 }}
+    >
       <View style={row}>
         <Label text={issue ? "New issue" : "New pull request"} size={21} strong fill />
-        <Button label="Cancel" on={() => s.panel.set("")} />
+        <Button label={dirty() ? "Save for later" : "Cancel"} on={() => s.panel.set("")} />
       </View>
-      <Field id="create-repo" placeholder="owner/repo" value={repo()} change={repo.set} />
+      <Field id="create-repo" placeholder="owner/repo" value={repo.value()} change={repo.change} />
       <If when={!issue}>
         <View style={row}>
-          <Field fill placeholder="Head branch" value={branch()} change={branch.set} />
+          <Field fill placeholder="Head branch" value={branch.value()} change={branch.change} />
           <Label text="→" />
-          <Field fill placeholder="Base branch" value={base()} change={base.set} />
+          <Field fill placeholder="Base branch" value={base.value()} change={base.change} />
         </View>
       </If>
-      <Field id="create-title" placeholder="Title" value={title()} change={title.set} />
-      <Field multi placeholder="Description" value={body()} change={body.set} />
+      <Field id="create-title" placeholder="Title" value={title.value()} change={title.change} />
+      <Field multi placeholder="Description" value={body.value()} change={body.change} />
       <Label
         color={muted}
         text={
@@ -270,7 +383,10 @@ function Create(props: { s: Store }) {
             : "Use a branch already pushed to GitHub. No local checkout is modified."
         }
       />
-      <View style={row}>
+      <If when={dirty()}>
+        <Label text="Draft kept in this session until you quit." color={muted} size={12} />
+      </If>
+      <View style={wrap}>
         <Button
           primary
           label={
@@ -283,16 +399,31 @@ function Create(props: { s: Store }) {
                 : "Create PR"
           }
           disabled={
-            !validRepo(repo()) ||
-            (!issue && (!branch() || !base())) ||
-            !title().trim() ||
+            !validRepo(repo.value()) ||
+            (!issue && (!branch.value() || !base.value())) ||
+            !title.value().trim() ||
             !!s.sending() ||
             !s.login()
           }
-          on={submit}
+          on={() => {
+            discard.set(false)
+            submit()
+          }}
         />
+        <If when={dirty()}>
+          <Button
+            red
+            label={discard() ? "Confirm discard" : "Discard draft"}
+            on={() => {
+              confirm.set(false)
+              if (!discard()) return discard.set(true)
+              clearDraft()
+              s.panel.set("")
+            }}
+          />
+        </If>
       </View>
-    </View>
+    </Scroll>
   )
 }
 function Entry(p: { s: Store; item: Item }) {
@@ -303,6 +434,8 @@ function Entry(p: { s: Store; item: Item }) {
     <View
       role="button"
       testID={"item-" + i().key}
+      accessibilityState={{ selected: s.selection() === i().key }}
+      focusVisibleStyle={focusRing}
       onPress={() => s.select(s.box().items[i().key])}
       hoverStyle={{ backgroundColor: "#eff5f2" }}
       style={{
@@ -364,6 +497,14 @@ function Entry(p: { s: Store; item: Item }) {
 }
 export function Workspace(props: { s: Store }) {
   const s = props.s
+  const scale = () => Math.max(1, fontScale())
+  const compact = computed(() => windowSize().width < 1050 * scale())
+  const wideSidebar = () => compact() && windowSize().width >= 465 * scale()
+  const visible = (pane: "Folders" | "List" | "Reader") => !compact() || s.pane() === pane
+  const canAct = () => visible("Reader") && !s.panel()
+  effect(() => {
+    if (s.panel()) s.pane.set("Reader")
+  })
   const all = computed(() =>
     Object.values(s.box().items)
       .filter((i) => i.type !== "Repository")
@@ -396,7 +537,8 @@ export function Workspace(props: { s: Store }) {
     for (const name of [...new Set([...b.groups.map((g) => g.name), ""])]) {
       const items = buckets.get(name)
       if (!items) continue
-      const collapsed = b.groups.find((g) => g.name === name)?.collapsed || (!name && b.otherCollapsed)
+      const collapsed =
+        b.groups.find((g) => g.name === name)?.collapsed || (!name && b.otherCollapsed)
       data.push({ key: "group:" + name, name, size: items.length, collapsed })
       if (!collapsed) for (const item of items) data.push({ item, key: item.key })
     }
@@ -409,43 +551,84 @@ export function Workspace(props: { s: Store }) {
     else b.otherCollapsed = !b.otherCollapsed
     s.touch()
   }
-  const bulk = signal<string[] | null>(null)
-  const remote = signal<Job[]>([])
-  function prepareRemote(action: "Read on GitHub" | "Done on GitHub") {
-    const saved = new Map<string, [string, string[], string | null]>()
-    for (const x of bulk() || []) {
-      const entry = JSON.parse(x)
-      saved.set(entry[0], entry)
-    }
-    const items = rows().filter(
-      (i) =>
-        (!saved.size || (saved.has(i.key) && saved.get(i.key)?.[2] === i.notified)) &&
-        i.tid &&
-        (action !== "Read on GitHub" || i.remoteUnread),
+  type BatchAction = "Done locally" | "Read on GitHub" | "Done on GitHub"
+  function snapshot(action: BatchAction, group?: string) {
+    const targets = rows()
+      .filter((i) => group === undefined || (groupFor(s.box(), i)?.name || "") === group)
+      .filter(
+        (i) =>
+          action === "Done locally" || (!!i.tid && (action !== "Read on GitHub" || i.remoteUnread)),
+      )
+      .map((i) => ({ key: i.key, tid: i.tid, stamp: i.notified, snapshot: [...i.pending] }))
+    const scope =
+      (group === undefined ? s.folder() : group || "Other") +
+      (s.query() ? " · “" + s.query() + "”" : "")
+    return { action, group, scope, targets }
+  }
+  type Batch = ReturnType<typeof snapshot>
+  const batch = signal<Batch | null>(null)
+  function prepare(action: BatchAction, group?: string) {
+    const next = snapshot(action, group)
+    if (!next.targets.length) return s.flash("No matching threads. Check the filter or sync again.")
+    batch.set(next)
+  }
+  // All routes (including repository search, the launcher and the tray) pass
+  // through these signals. Never carry an armed batch into a different view.
+  effect(() => {
+    s.login()
+    s.folder()
+    s.query()
+    s.results()
+    s.selection()
+    s.panel()
+    s.pane()
+    batch.set(null)
+  })
+  function current(b: Batch) {
+    return JSON.stringify(snapshot(b.action, b.group)) === JSON.stringify(b)
+  }
+  effect(() => {
+    const b = batch()
+    if (b && !current(b)) batch.set(null)
+  })
+  function batchLabel({ action, targets }: Batch) {
+    const n = targets.length
+    if (action === "Done locally")
+      return "Mark " + n + (n === 1 ? " item" : " items") + " done locally"
+    return (
+      "Mark " +
+      n +
+      (n === 1 ? " thread" : " threads") +
+      (action === "Read on GitHub" ? " read" : " done") +
+      " on GitHub"
     )
-    if (!items.length) {
-      s.flash("No matching GitHub threads.")
-      return
+  }
+  function confirmBatch() {
+    const b = batch()
+    batch.set(null)
+    if (!b || !current(b)) return s.flash("The list changed. Select the batch again.")
+    const { action, targets } = b
+    if (action === "Done locally") {
+      for (const target of targets)
+        acknowledge(s.box().items[target.key], target.snapshot, target.stamp)
+      s.touch()
+    } else {
+      void s.bulkGitHub(
+        targets.map((target) => ({
+          ...target,
+          action,
+          body: "",
+          uid: Date.now() + "-" + target.tid,
+        })),
+      )
     }
-    remote.set(
-      items.map((i) => ({
-        action,
-        body: "",
-        uid: Date.now() + "-" + i.tid,
-        key: i.key,
-        tid: i.tid,
-        stamp: i.notified,
-        snapshot: saved.get(i.key)?.[1] || [...i.pending],
-      })),
-    )
-    bulk.set(null)
   }
   function go(f: string) {
+    batch.set(null)
     s.panel.set("")
     s.folder.set(f)
     s.query.set("")
-    bulk.set(null)
-    remote.set([])
+    s.pane.set("List")
     s.preview.set(null)
   }
   let listRef: import("nsh/types").ListRef | undefined
@@ -467,15 +650,16 @@ export function Workspace(props: { s: Store }) {
     "mod+k": () => step(-1),
     "mod+r": () => s.sync(true),
     "mod+shift+d": () => {
-      if (s.picked()) {
-        s.done(s.picked())
-      }
+      if (s.picked() && canAct()) s.done(s.picked())
     },
   }
   ;["Discussion", "Changes", "Review", "Manage"].forEach(
     (t, k) =>
       (shortcuts["mod+" + (k + 1)] = () => {
-        if (s.picked() && (s.detail() || k === 0 || k === 3)) s.switchTab(t)
+        if (s.picked() && !s.panel() && (s.detail() || k === 0 || k === 3)) {
+          s.pane.set("Reader")
+          s.switchTab(t)
+        }
       }),
   )
   const hints = signal(false),
@@ -503,17 +687,23 @@ export function Workspace(props: { s: Store }) {
         j: () => step(1),
         k: () => step(-1),
         "shift+d": () => {
-          if (s.picked() && !s.panel()) s.done(s.picked())
+          if (s.picked() && canAct()) s.done(s.picked())
         },
         c: () => {
-          if (s.detail() && !s.panel()) s.switchTab("Changes")
+          if (s.detail() && !s.panel()) {
+            s.pane.set("Reader")
+            s.switchTab("Changes")
+          }
         },
         d: () => {
-          if (s.picked() && !s.panel()) s.switchTab("Discussion")
+          if (s.picked() && !s.panel()) {
+            s.pane.set("Reader")
+            s.switchTab("Discussion")
+          }
         },
         "shift+l": () => {
           const i = s.picked()
-          if (i && !s.panel()) {
+          if (i && canAct()) {
             i.later = !i.later
             i.unread = true
             i.done = false
@@ -526,6 +716,28 @@ export function Workspace(props: { s: Store }) {
   )
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
+      <If when={compact()}>
+        <View
+          role="tablist"
+          accessibilityLabel="Workspace"
+          style={{ ...wrap, ...rule, padding: 6 }}
+        >
+          <Each of={["Folders", "List", "Reader"] as const}>
+            {(pane) => (
+              <Button
+                small
+                kind="tab"
+                active={s.pane() === pane()}
+                label={pane()}
+                on={() => {
+                  if (pane() !== "Reader") s.panel.set("")
+                  s.pane.set(pane())
+                }}
+              />
+            )}
+          </Each>
+        </View>
+      </If>
       <If when={hints()}>
         <View style={{ padding: 10, backgroundColor: soft }}>
           <Label
@@ -548,7 +760,9 @@ export function Workspace(props: { s: Store }) {
       <View style={{ flex: 1, flexDirection: "row" }}>
         <View
           style={{
-            width: 202,
+            flexDirection: "column",
+            display: visible("Folders") ? "flex" : "none",
+            width: compact() ? "100%" : 202 * scale(),
             backgroundColor: "#f2f6f4",
             borderRightWidth: 1,
             borderRightColor: edge,
@@ -561,7 +775,11 @@ export function Workspace(props: { s: Store }) {
             <Label fill strong size={18} text="LocalGit" />
             <Button small label="＋" hint="Open a PR or issue" on={launch} />
           </View>
-          <Scroll style={{ flex: 1 }} contentStyle={{ gap: 3 }}>
+          <Scroll
+            style={{ flex: 1 }}
+            contentStyle={{ gap: 3, paddingRight: 9 }}
+            scrollbar={scrollbar("Scroll folders")}
+          >
             <Each of={folders}>
               {(f, k) => (
                 <View>
@@ -570,18 +788,21 @@ export function Workspace(props: { s: Store }) {
                   </If>
                   <View
                     role="button"
+                    accessibilityState={{ selected: s.folder() === f() }}
+                    focusVisibleStyle={focusRing}
                     onPress={() => go(f())}
                     hoverStyle={{ backgroundColor: "#e4eeea" }}
                     style={{
                       ...row,
                       paddingHorizontal: 9,
-                      height: 33,
+                      minHeight: 33,
+                      paddingVertical: 5,
                       borderRadius: 7,
                       cursor: "pointer",
                       backgroundColor: f() === s.folder() ? "#d7ebe3" : "transparent",
                     }}
                   >
-                    <View style={{ width: 17, alignItems: "center" }}>
+                    <View style={{ width: 17 * scale(), alignItems: "center" }}>
                       <Label text={glyphs[k()]} color={accent} size={16} />
                     </View>
                     <Label
@@ -593,7 +814,9 @@ export function Workspace(props: { s: Store }) {
                     <Label
                       color={muted}
                       size={11}
-                      text={String(all().filter((i) => belongs(s.box(), i, f(), s.now())).length || "")}
+                      text={String(
+                        all().filter((i) => belongs(s.box(), i, f(), s.now())).length || "",
+                      )}
                     />
                   </View>
                 </View>
@@ -609,10 +832,22 @@ export function Workspace(props: { s: Store }) {
               )}
             </Each>
             <If when={s.results().length}>
-              <Button label="Search results" on={() => go("Search results")} />
+              <Button
+                label="Search results"
+                active={s.folder() === "Search results"}
+                on={() => go("Search results")}
+              />
             </If>
           </Scroll>
-          <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: edge, paddingTop: 9 }}>
+          <View
+            style={{
+              ...(wideSidebar() ? wrap : {}),
+              gap: 4,
+              borderTopWidth: 1,
+              borderTopColor: edge,
+              paddingTop: 9,
+            }}
+          >
             <Button
               label="Repositories"
               disabled={!s.login()}
@@ -629,7 +864,7 @@ export function Workspace(props: { s: Store }) {
               active={s.panel() === "Settings"}
               on={() => s.panel.set("Settings")}
             />
-            <View style={{ ...row, padding: 5 }}>
+            <View style={{ ...row, padding: 5, flex: wideSidebar() ? 1 : undefined }}>
               <Label
                 fill
                 text={s.login() ? "@" + s.login() : "GitHub CLI"}
@@ -641,10 +876,18 @@ export function Workspace(props: { s: Store }) {
             </View>
           </View>
         </View>
-        <View style={{ width: 323, borderRightWidth: 1, borderRightColor: edge }}>
+        <View
+          style={{
+            flexDirection: "column",
+            display: visible("List") ? "flex" : "none",
+            width: compact() ? "100%" : 323 * scale(),
+            borderRightWidth: 1,
+            borderRightColor: edge,
+          }}
+        >
           <View style={{ ...rule, padding: 14, gap: 12 }}>
-            <View style={row}>
-              <Label fill text={s.folder()} strong size={18} lines={1} />
+            <View style={wrap}>
+              <Label fill text={s.folder()} strong size={18} />
               <Button label="Issue +" on={() => s.panel.set("Create issue")} />
               <Button label="New PR" primary on={() => s.panel.set("Create")} />
             </View>
@@ -654,82 +897,71 @@ export function Workspace(props: { s: Store }) {
                 id="search"
                 placeholder="Filter or paste a GitHub link…"
                 value={s.query()}
-                change={(v) => {
-                  s.query.set(v)
-                  bulk.set(null)
-                  remote.set([])
-                }}
+                change={s.query.set}
                 submit={() => s.find(s.query())}
               />
               <Button label="Go" on={() => s.find(s.query())} />
             </View>
-            <View style={row}>
-              <Label
-                fill
-                text={rows().length + (rows().length === 1 ? " item" : " items")}
-                color={muted}
-                size={12}
-              />
-              <If when={!bulk() && rows().some((i) => i.tid)}>
-                <Button
-                  small
-                  label="Read all ↗"
-                  hint="Mark matching threads read on GitHub"
-                  on={() => prepareRemote("Read on GitHub")}
-                />
-              </If>
-              <Button
-                small
-                label={bulk() ? "Confirm local done" : "Done all"}
-                disabled={!rows().length}
-                on={() => {
-                  const list = bulk()
-                  if (!list) {
-                    remote.set([])
-                    bulk.set(rows().map((i) => JSON.stringify([i.key, i.pending, i.notified || null])))
-                    return
-                  }
-                  for (const x of list) {
-                    const [key, ids, stamp] = JSON.parse(x)
-                    const i = s.box().items[key]
-                    if (i && (i.notified || null) === stamp) acknowledge(i, ids, i.notified)
-                  }
-                  bulk.set(null)
-                  s.touch()
-                }}
-              />
-              <If when={bulk()}>
-                <Button label="Cancel" small on={() => bulk.set(null)} />
-              </If>
-            </View>
-            <If when={bulk() && rows().some((i) => i.tid)}>
-              <Button label="Also mark done on GitHub…" on={() => prepareRemote("Done on GitHub")} />
-            </If>
-            <If when={remote().length}>
-              <Label
-                text={remote()[0]?.action + " · " + remote().length + " threads as @" + s.login()}
-                strong
-              />
-              <View style={wrap}>
-                <Button
-                  primary
-                  disabled={!!s.sending()}
-                  label="Confirm batch"
-                  on={() => {
-                    const jobs = remote()
-                    remote.set([])
-                    void s.bulkGitHub(jobs)
-                  }}
-                />
-                <Button label="Cancel" on={() => remote.set([])} />
-              </View>
+            <If
+              when={batch()}
+              else={
+                <View style={wrap}>
+                  <Label
+                    fill
+                    text={rows().length + (rows().length === 1 ? " item" : " items")}
+                    color={muted}
+                    size={12}
+                  />
+                  <If when={rows().some((i) => i.tid && i.remoteUnread)}>
+                    <Button
+                      small
+                      label="Read all ↗"
+                      hint="Mark matching threads read on GitHub"
+                      on={() => prepare("Read on GitHub")}
+                    />
+                  </If>
+                  <Button
+                    small
+                    label="Done all"
+                    disabled={!rows().length}
+                    on={() => prepare("Done locally")}
+                  />
+                </View>
+              }
+            >
+              {(b) => (
+                <View style={{ gap: 8 }}>
+                  <Label
+                    text={b().scope + (b().action === "Done locally" ? "" : " · @" + s.login())}
+                    strong
+                  />
+                  <View style={wrap}>
+                    <Button
+                      primary
+                      disabled={b().action !== "Done locally" && !!s.sending()}
+                      label={batchLabel(b())}
+                      on={confirmBatch}
+                    />
+                    <Button label="Cancel" on={() => batch.set(null)} />
+                  </View>
+                  <If
+                    when={b().action === "Done locally" && b().targets.some((target) => target.tid)}
+                  >
+                    <Button
+                      label="Also mark done on GitHub…"
+                      on={() => prepare("Done on GitHub", b().group)}
+                    />
+                  </If>
+                </View>
+              )}
             </If>
           </View>
           <List
             ref={(node) => {
               listRef = node
             }}
-            style={{ flex: 1 }}
+            style={{ flex: rows().length ? 1 : 0 }}
+            scrollbar={scrollbar("Scroll conversations")}
             each={display()}
             estimatedItemSize={102}
             keyExtractor={(i) => i.key}
@@ -745,17 +977,7 @@ export function Workspace(props: { s: Store }) {
                       on={() => collapse(d().name || "")}
                     />
                     <Label fill text={String(d().size)} color={muted} />
-                    <Button
-                      small
-                      label="Done group"
-                      on={() => {
-                        const items = rows().filter(
-                          (i) => (groupFor(s.box(), i)?.name || "") === d().name,
-                        )
-                        remote.set([])
-                        bulk.set(items.map((i) => JSON.stringify([i.key, i.pending, i.notified || null])))
-                      }}
-                    />
+                    <Button small label="Done group" on={() => prepare("Done locally", d().name)} />
                   </View>
                 }
               >
@@ -766,10 +988,8 @@ export function Workspace(props: { s: Store }) {
           <If when={!rows().length}>
             <View
               style={{
-                position: "absolute",
-                top: 174,
-                left: 20,
-                right: 20,
+                paddingHorizontal: 20,
+                paddingTop: 32,
                 alignItems: "center",
                 gap: 8,
               }}
@@ -782,11 +1002,13 @@ export function Workspace(props: { s: Store }) {
             </View>
           </If>
         </View>
-        <View style={{ flex: 1 }}>
+        <View
+          style={{ flexDirection: "column", display: visible("Reader") ? "flex" : "none", flex: 1 }}
+        >
           <If when={s.tabs().length}>
             <Scroll
               horizontal
-              style={{ height: 40, flexShrink: 0, ...rule }}
+              style={{ height: 40 * scale(), flexShrink: 0, ...rule }}
               contentStyle={{ ...row, paddingHorizontal: 12 }}
             >
               <Each of={s.tabs()}>
@@ -794,6 +1016,7 @@ export function Workspace(props: { s: Store }) {
                   <View style={{ ...row, gap: 0 }}>
                     <Button
                       small
+                      kind="tab"
                       active={s.selection() === key()}
                       label={key().split("/").at(-1) || key()}
                       on={() => s.switchReview(key())}
@@ -836,7 +1059,9 @@ export function Workspace(props: { s: Store }) {
           <If when={s.panel() === "Outbox"}>
             <Outbox s={s} />
           </If>
-          <Each of={s.panel().startsWith("Create") ? [s.panel()] : []}>{() => <Create s={s} />}</Each>
+          <Each of={s.panel().startsWith("Create") ? [s.panel()] : []}>
+            {() => <Create s={s} />}
+          </Each>
           <If when={!s.panel()}>
             <If
               when={s.picked()}
@@ -882,13 +1107,15 @@ export function Workspace(props: { s: Store }) {
         style={{
           ...row,
           paddingHorizontal: 14,
-          paddingVertical: 7,
+          paddingVertical: compact() ? 4 : 7,
           backgroundColor: "#edf3f0",
           borderTopColor: edge,
           borderTopWidth: 1,
         }}
       >
-        <Label text={s.demo ? "Demo" : s.total() + " unseen"} strong color={accent} size={12} />
+        <If when={!compact()}>
+          <Label text={s.demo ? "Demo" : s.total() + " unseen"} strong color={accent} size={12} />
+        </If>
         <Label
           fill
           color={s.issue() && !s.notice() ? danger : muted}

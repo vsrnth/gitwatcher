@@ -232,7 +232,7 @@ export function parsePR(s: string) {
   if (m && validRepo(m[1]) && Number.isSafeInteger(+m[2])) return { repo: m[1], number: +m[2] }
 }
 export function ensure(b: Box, repo: string, n: number, type = "PullRequest", tid = "") {
-  if (!validRepo(repo)) throw Error("Invalid repository")
+  if (!validRepo(repo)) throw Error("Enter a valid repository in owner/repo format.")
   const key = n ? prKey(repo, n) : "thread-" + tid
   return (
     b.items[key] ??

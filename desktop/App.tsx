@@ -47,6 +47,7 @@ function App() {
             s.panel.set("")
             s.folder.set("Inbox")
             s.query.set("")
+            s.pane.set("List")
             show()
           },
         },
@@ -67,7 +68,7 @@ function App() {
     <Window
       id="main"
       title={platform.os === "linux" && badge() ? "LocalGit · " + badge() + " unseen" : "LocalGit"}
-      minSize={{ width: 1050, height: 680 }}
+      minSize={{ width: 320, height: 680 }}
       defaultSize={{ width: 1320, height: 840 }}
       restoreBounds
       closeOnPress={false}

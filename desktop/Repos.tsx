@@ -1,5 +1,5 @@
 import { List, View, signal } from "nsh"
-import { Button, Field, Label, muted, row, rule, Pill } from "./ui"
+import { Button, Field, Label, danger, muted, row, rule, wrap, Pill } from "./ui"
 import { type Store, message } from "./store"
 import { api } from "./github"
 
@@ -41,12 +41,21 @@ export function Repos(props: { s: Store }) {
   void more()
   return (
     <View style={{ flex: 1, padding: 20, gap: 14 }}>
-      <View style={row}>
-        <Label fill text="Repositories" strong size={22} />
+      <View style={wrap}>
+        <View style={{ flexGrow: 1, maxWidth: "100%" }}>
+          <Label text="Repositories" strong size={22} />
+        </View>
         <Button label="Back" on={() => s.panel.set("")} />
       </View>
-      <View style={row}>
-        <Field fill value={filter()} change={filter.set} placeholder="Filter loaded repositories…" />
+      <View style={wrap}>
+        <View style={{ flex: 1, minWidth: 170 }}>
+          <Field
+            value={filter()}
+            change={filter.set}
+            label="Filter loaded repositories"
+            placeholder="Filter loaded repos…"
+          />
+        </View>
         <Button label="Private only" active={privateOnly()} on={() => privateOnly.set(!privateOnly())} />
       </View>
       <Label
@@ -54,7 +63,9 @@ export function Repos(props: { s: Store }) {
         color={muted}
       />
       <If when={error()}>
-        <Label text={error()} />
+        <View role="alert" accessibilityLiveRegion="assertive">
+          <Label color={danger} text={error()} />
+        </View>
       </If>
       <List
         each={repos().filter(
@@ -63,35 +74,55 @@ export function Repos(props: { s: Store }) {
         )}
         style={{ flex: 1 }}
         estimatedItemSize={58}
+        empty={
+          <If when={!busy() && !error()}>
+            <Label
+              color={muted}
+              text={
+                filter() || privateOnly()
+                  ? "No matching repositories. Try clearing the filters."
+                  : "No repositories found. Check your GitHub account and access."
+              }
+            />
+          </If>
+        }
       >
         {(r) => (
-          <View style={{ ...row, ...rule, paddingVertical: 12 }}>
-            <Label fill strong text={r().full_name} />
-            <If when={r().private}>
-              <Pill text="Private" />
-            </If>
-            <Button label="Open PRs" on={() => s.find("is:open repo:" + r().full_name)} />
-            <Button label="Issues" on={() => s.find("is:issue is:open repo:" + r().full_name)} />
-            <Button label="Closed" on={() => s.find("is:closed repo:" + r().full_name)} />
-            <Button
-              label={s.box().repos.includes(r().full_name) ? "Unwatch" : "Watch"}
-              on={() => {
-                const name = r().full_name,
-                  b = s.box()
-                if (b.repos.includes(name)) b.repos = b.repos.filter((x) => x !== name)
-                else {
-                  b.repos.push(name)
-                  b.lastSearch = 0
-                }
-                s.touch()
-                void s.sync(true)
-              }}
-            />
+          <View style={{ ...wrap, ...rule, paddingVertical: 12 }}>
+            <View style={{ ...row, flex: 1, minWidth: 170 }}>
+              <Label fill strong text={r().full_name} />
+              <If when={r().private}>
+                <Pill text="Private" />
+              </If>
+            </View>
+            <View style={{ ...wrap, maxWidth: "100%" }}>
+              <Button label="Open PRs" on={() => s.find("is:open repo:" + r().full_name)} />
+              <Button label="Issues" on={() => s.find("is:issue is:open repo:" + r().full_name)} />
+              <Button label="Closed" on={() => s.find("is:closed repo:" + r().full_name)} />
+              <Button
+                label={s.box().repos.includes(r().full_name) ? "Unwatch" : "Watch"}
+                on={() => {
+                  const name = r().full_name,
+                    b = s.box()
+                  if (b.repos.includes(name)) b.repos = b.repos.filter((x) => x !== name)
+                  else {
+                    b.repos.push(name)
+                    b.lastSearch = 0
+                  }
+                  s.touch()
+                  void s.sync(true)
+                }}
+              />
+            </View>
           </View>
         )}
       </List>
       <If when={next()}>
-        <Button label={busy() ? "Loading…" : "Load more repositories"} disabled={busy()} on={more} />
+        <Button
+          label={busy() ? "Loading…" : error() ? "Retry" : "Load more repositories"}
+          disabled={busy()}
+          on={more}
+        />
       </If>
     </View>
   )

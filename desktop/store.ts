@@ -39,6 +39,7 @@ export function createStore(demo = false) {
     query = signal(""),
     now = signal(Date.now()),
     panel = signal(""),
+    pane = signal<"Folders" | "List" | "Reader">("Reader"),
     launch = signal(false)
   const file = signal(0),
     diffReady = signal(false),
@@ -59,6 +60,7 @@ export function createStore(demo = false) {
   const tabs = signal<string[]>([]),
     closed = signal<string[]>([])
   const tabState = new Map<string, { tab: string; file: number }>()
+  const editors = new Map<string, string>()
   function keep() {
     if (!picked()) return
     if (!tabs().includes(selection())) tabs.set([...tabs(), selection()])
@@ -151,6 +153,8 @@ export function createStore(demo = false) {
       }, 250)
   }
   function reset() {
+    editors.clear()
+    pane.set("Reader")
     tabs.set([])
     closed.set([])
     tabState.clear()
@@ -182,7 +186,8 @@ export function createStore(demo = false) {
       clearTimeout(timer)
     }
     reset()
-    if (!process.dataDir) throw Error("The local storage directory is unavailable.")
+    if (!process.dataDir)
+      throw Error("Local storage is unavailable. Check app folder permissions and restart LocalGit.")
     // Linux may create the XDG application directory before the first sync.
     const dir = process.platform === "linux" ? process.dataDir + "/accounts" : process.dataDir
     if (!(await exists(dir))) await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -193,6 +198,7 @@ export function createStore(demo = false) {
     path = dest
     account = user.id
     login.set(user.login)
+    pane.set("List")
     box.set(b)
   }
   async function banner(i: Item, events: Feedback[]) {
@@ -210,7 +216,8 @@ export function createStore(demo = false) {
               ? events.length + " new GitHub update" + (events.length === 1 ? "" : "s")
               : "New GitHub activity",
       })
-      if (!ok) issue.set("Desktop banners are unavailable. Your inbox is still syncing.")
+      if (!ok)
+        issue.set("Banners are unavailable. Check desktop notification settings. Sync is still running.")
     } catch {
       issue.set("Notification delivery failed. Check your desktop notification settings.")
     }
@@ -480,6 +487,7 @@ export function createStore(demo = false) {
     loadingVersion++
     loading.set("")
     panel.set("")
+    pane.set("Reader")
     preview.set(null)
     tab.set("Discussion")
     outcome.set("")
@@ -516,7 +524,7 @@ export function createStore(demo = false) {
     if (["Changes", "Commits"].includes(name)) void fetchChanges()
   }
   async function find(value: string) {
-    if (!account && !demo) return flash("Connect to GitHub first.")
+    if (!account && !demo) return flash("Run gh auth login in Terminal, then sync.")
     const issueLink = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/([1-9]\d*)(?:[/?#].*)?$/i.exec(
       value.trim(),
     )
@@ -545,6 +553,7 @@ export function createStore(demo = false) {
           .map((i) => i.key),
       )
       folder.set("Search results")
+      pane.set("List")
       panel.set("")
       query.set("")
       return
@@ -560,6 +569,7 @@ export function createStore(demo = false) {
       if (repo && !box().repos.includes(repo)) box().repos.push(repo)
       results.set(rows.map((p) => p.repository_url.split("/repos/")[1].toLowerCase() + "#" + p.number))
       folder.set("Search results")
+      pane.set("List")
       panel.set("")
       query.set("")
       touch()
@@ -586,8 +596,19 @@ export function createStore(demo = false) {
       stamp: i.notified,
       snapshot: [...i.pending],
       title: i.title,
-      drafts: gh.reviewActions.includes(action) ? [...i.drafts] : undefined,
+      drafts: gh.reviewActions.includes(action) ? i.drafts.map((d) => ({ ...d })) : undefined,
     })
+  }
+  function reviewCurrent(j: Job) {
+    const i = picked()
+    return (
+      i?.key === j.key &&
+      !!j.head &&
+      detail()?.head === j.head &&
+      (!i.head || i.head === j.head) &&
+      (i.summary || "") === j.original &&
+      JSON.stringify(i.drafts) === JSON.stringify(j.drafts)
+    )
   }
   async function submit(j: Job) {
     if (sending()) return
@@ -595,7 +616,15 @@ export function createStore(demo = false) {
       i = b.items[j.key]
     if (!i) return
     const v = epoch
-    if (!b.jobs.some((x) => x.uid === j.uid)) b.jobs.push(j)
+    // Retries use the saved Outbox payload, which the user inspects separately.
+    if (!b.jobs.some((x) => x.uid === j.uid)) {
+      if (gh.reviewActions.includes(j.action) && !reviewCurrent(j)) {
+        preview.set(null)
+        flash("The review changed. Check the current drafts and submit again.")
+        return
+      }
+      b.jobs.push(j)
+    }
     sending.set(j.uid)
     preview.set(null)
     j.status = ""
@@ -707,7 +736,7 @@ export function createStore(demo = false) {
       })
       flash(ok ? "Test notification sent." : "Check your desktop notification settings.")
     } catch {
-      flash("Could not show a test notification.")
+      flash("Test notification failed. Check desktop notification settings and try again.")
     }
   }
   async function startup() {
@@ -723,12 +752,14 @@ export function createStore(demo = false) {
     }
   }
   function open(url: string) {
-    if (!/^https:\/\/github\.com\//i.test(url)) return flash("Only GitHub links open here.")
+    if (!/^https:\/\/github\.com\//i.test(url))
+      return flash("Only github.com links open here. Open other links in your browser.")
+    const failed = () => flash("Could not open GitHub. Check your default browser and try again.")
     openUrl(url)
       .then((r) => {
-        if (!r.opened) flash("Could not open GitHub.")
+        if (!r.opened) failed()
       })
-      .catch(() => flash("Could not open GitHub."))
+      .catch(failed)
   }
   return {
     demo,
@@ -745,6 +776,8 @@ export function createStore(demo = false) {
     query,
     now,
     panel,
+    pane,
+    editors,
     launch,
     file,
     diffReady,
@@ -763,6 +796,7 @@ export function createStore(demo = false) {
     find,
     results,
     draft,
+    reviewCurrent,
     submit,
     bulkGitHub,
     enable,
@@ -782,3 +816,20 @@ export function createStore(demo = false) {
   }
 }
 export type Store = ReturnType<typeof createStore>
+
+// Retain unfinished input across unmounts, never across accounts or app restarts.
+export function editor(s: Store, key: string, initial = "") {
+  const value = signal(s.editors.get(key) ?? initial)
+  return {
+    value,
+    change(text: string) {
+      if (text === initial) s.editors.delete(key)
+      else s.editors.set(key, text)
+      value.set(text)
+    },
+    clear() {
+      s.editors.delete(key)
+      value.set(initial)
+    },
+  }
+}

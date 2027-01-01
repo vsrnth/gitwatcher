@@ -1,16 +1,29 @@
-import { Text, View } from "nsh"
-import { Input } from "nsh/base"
+import { fontScale, Text, View } from "nsh"
+import { Input, type ScrollbarTheme } from "nsh/base"
 export const ink = "#1a2d2a",
   muted = "#596a67",
   edge = "#dce4e1",
+  fieldBorder = "#788a85",
   accent = "#087058",
   soft = "#e0f2eb",
   pale = "#f4f7f6",
   danger = "#ac4140"
+// Inset the outline so the edge of a scroll viewport cannot clip it.
+export const focusRing = { outlineColor: accent, outlineWidth: 2, outlineOffset: -2 } as const
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const
 export const rule = { borderBottomColor: edge, borderBottomWidth: 1 } as const
 export const pad = { paddingHorizontal: 20, paddingVertical: 14 } as const
 export const wrap = { ...row, flexWrap: "wrap", gap: 6 } as const
+export function scrollbar(label: string): ScrollbarTheme {
+  return {
+    mode: "always",
+    vertical: {
+      accessibilityLabel: label,
+      style: { position: "absolute", right: 0, top: 0, bottom: 0, width: 9, padding: 2 },
+      thumbStyle: { borderRadius: 3, backgroundColor: muted },
+    },
+  }
+}
 export function Label(p: {
   text: string
   strong?: boolean
@@ -40,6 +53,7 @@ export function Button(p: {
   on: () => void
   primary?: boolean
   active?: boolean
+  kind?: "tab"
   red?: boolean
   disabled?: boolean
   id?: string
@@ -48,16 +62,17 @@ export function Button(p: {
 }) {
   return (
     <View
-      role="button"
-      focusable
+      role={p.kind === "tab" ? "tab" : "button"}
+      disabled={!!p.disabled}
+      focusable={!p.disabled}
+      accessibilityState={p.kind === "tab" ? { selected: !!p.active } : { pressed: p.active }}
       testID={p.id}
       accessibilityHint={p.hint}
       accessibilityLabel={p.label}
-      onPress={() => {
-        if (!p.disabled) p.on()
-      }}
+      onPress={() => p.on()}
       style={{
         cursor: p.disabled ? "default" : "pointer",
+        maxWidth: "100%",
         backgroundColor: p.primary
           ? p.red
             ? danger
@@ -70,10 +85,14 @@ export function Button(p: {
         paddingHorizontal: p.small ? 5 : 10,
         paddingVertical: p.small ? 5 : 7,
         borderRadius: 6,
+        borderBottomWidth: p.kind === "tab" ? 2 : 0,
+        borderBottomColor: p.kind === "tab" && p.active ? accent : "transparent",
         opacity: p.disabled ? 0.45 : 1,
       }}
       hoverStyle={{ backgroundColor: p.primary ? (p.red ? "#882c2c" : "#045642") : "#e4ece9" }}
-      focusVisibleStyle={{ borderColor: accent, borderWidth: 1 }}
+      focusVisibleStyle={
+        p.primary ? { ...focusRing, outlineColor: "#ffffff", outlineOffset: -3 } : focusRing
+      }
     >
       <Text
         style={{
@@ -82,7 +101,7 @@ export function Button(p: {
           fontWeight: 550,
         }}
       >
-        {p.label}
+        {(p.active && p.kind !== "tab" ? "✓ " : "") + p.label}
       </Text>
     </View>
   )
@@ -91,6 +110,8 @@ export function Field(p: {
   value: string
   change: (s: string) => void
   placeholder: string
+  label?: string
+  error?: string
   id?: string
   multi?: boolean
   submit?: () => void
@@ -99,7 +120,9 @@ export function Field(p: {
   return (
     <Input
       testID={p.id}
-      accessibilityLabel={p.placeholder}
+      accessibilityLabel={p.label || p.placeholder}
+      accessibilityDescription={p.error}
+      accessibilityState={{ invalid: !!p.error }}
       value={p.value}
       onChange={(e) => p.change(e.value)}
       onSubmit={() => p.submit?.()}
@@ -111,16 +134,16 @@ export function Field(p: {
         flex: p.fill ? 1 : undefined,
         backgroundColor: "#ffffff",
         color: ink,
-        placeholderColor: "#71807c",
+        placeholderColor: muted,
         fontSize: 13,
-        height: p.multi ? 84 : 33,
+        height: p.multi ? 84 : Math.max(33, Math.ceil(17 * fontScale()) + 16),
         paddingHorizontal: 10,
         paddingVertical: 7,
         borderRadius: 7,
         borderWidth: 1,
-        borderColor: "#d0dbd7",
+        borderColor: p.error ? danger : fieldBorder,
       }}
-      focusStyle={{ borderColor: accent }}
+      focusStyle={{ ...focusRing, outlineColor: p.error ? danger : accent }}
     />
   )
 }

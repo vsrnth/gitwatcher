@@ -38,7 +38,11 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
           )
         ).data
         history.set(
-          data.map((c: any) => ({ sha: c.sha, title: c.commit.message.split("\n")[0], url: c.html_url })),
+          data.map((c: any) => ({
+            sha: c.sha,
+            title: c.commit.message.split("\n")[0],
+            url: c.html_url,
+          })),
         )
       } else if (view === "Blame") {
         const [owner, name] = repo.split("/")
@@ -74,28 +78,51 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
       .map((line, k) => ({ n: k + 1, line }))
       .filter((l) => l.line.toLowerCase().includes(query().toLowerCase())),
   )
+  const visibleHistory = computed(() =>
+    history().filter((c) => c.title.toLowerCase().includes(query().toLowerCase())),
+  )
   return (
     <View style={{ flex: 1, gap: 10 }}>
-      <View style={{ ...row, ...pad }}>
-        <Label fill code text={path} size={12} />
+      <View style={{ ...wrap, ...pad }}>
+        <View style={{ flex: 1, minWidth: 140 }}>
+          <Label code text={path} size={12} />
+        </View>
         <Button label="Back to patch" on={p.close} />
       </View>
       <View style={{ ...wrap, paddingHorizontal: 14 }}>
-        <Each of={["File", "Blame", "History"]}>
-          {(v) => (
-            <Button
-              label={v()}
-              active={mode() === v()}
-              disabled={!!loading() || (v() === "Blame" && !content().length)}
-              on={() => load(v())}
-            />
-          )}
-        </Each>
-        <Field fill value={query()} change={query.set} placeholder="Find…" />
+        <View role="tablist" accessibilityLabel="Source view" style={{ ...wrap, maxWidth: "100%" }}>
+          <Each of={["File", "Blame", "History"]}>
+            {(v) => (
+              <Button
+                kind="tab"
+                label={v()}
+                active={mode() === v()}
+                disabled={!!loading() || (v() === "Blame" && !content().length)}
+                on={() => load(v())}
+              />
+            )}
+          </Each>
+        </View>
+        <View style={{ flex: 1, minWidth: 110 }}>
+          <Field value={query()} change={query.set} placeholder="Find…" />
+        </View>
       </View>
       <If when={loading() || error()}>
-        <View style={pad}>
+        <View style={pad} role={error() ? "alert" : "status"} accessibilityLiveRegion="polite">
           <Label color={error() ? danger : muted} text={error() || loading()} />
+        </View>
+      </If>
+      <If
+        when={
+          query() &&
+          !loading() &&
+          !error() &&
+          !(mode() === "History" ? visibleHistory() : visible()).length
+        }
+      >
+        <View style={{ ...wrap, paddingHorizontal: 14 }}>
+          <Label fill color={muted} text="No matches. Try a different search." />
+          <Button label="Clear search" on={() => query.set("")} />
         </View>
       </If>
       <If
@@ -122,7 +149,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
         }
       >
         <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
-          <Each of={history().filter((c) => c.title.toLowerCase().includes(query().toLowerCase()))}>
+          <Each of={visibleHistory()}>
             {(c) => (
               <View style={{ ...row, ...rule, paddingBottom: 10 }}>
                 <Label fill text={c().title} />
@@ -170,13 +197,15 @@ export function Commits(p: { s: Store }) {
       <Each of={s.detail()?.commits}>
         {(c) => (
           <View style={{ ...rule, paddingBottom: 10, gap: 8 }}>
-            <View style={row}>
+            <View style={wrap}>
               <Button
                 active={chosen() === c().sha}
                 label={c().sha.slice(0, 8)}
                 on={() => inspect(c().sha)}
               />
-              <Label fill text={c().title} />
+              <View style={{ flex: 1, minWidth: 135 }}>
+                <Label text={c().title} />
+              </View>
               <Button small label="GitHub ↗" on={() => s.open(c().url)} />
             </View>
             <If when={chosen() === c().sha}>

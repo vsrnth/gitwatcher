@@ -1,0 +1,187 @@
+import { expect, open, test } from "nsh/test"
+import { ensure, type Detail } from "./model"
+import { createStore } from "./store"
+
+const desktop = { width: 1320, height: 840 }
+
+test("a review snapshot cannot be dispatched after its contents change", async () => {
+  const s = createStore(true)
+  const item = ensure(s.box(), "studio/tools", 1)
+  s.select(item)
+  item.head = "abc"
+  s.detail.set({ head: item.head } as Detail)
+  item.drafts.push({ line: 1, body: "original", path: "file.ts", side: "RIGHT", commit: "abc" })
+  s.draft("Submit review")
+  const pending = s.preview()!
+  expect(s.reviewCurrent(pending)).toBe(true)
+  item.drafts[0].body = "edited"
+  expect(s.reviewCurrent(pending)).toBe(false)
+  expect(pending.drafts?.[0].body).toBe("original")
+  await s.submit(pending)
+  expect(s.preview()).toBe(null)
+  expect(s.box().jobs).toEqual([])
+  expect(s.notice()).toContain("review changed")
+  expect(item.drafts[0].body).toBe("edited")
+})
+
+test("removing a pending comment cancels its open submission", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Changes 1")
+  await app.press("text:+  persistDraft()")
+  await app.type("id:inline", "Do not publish")
+  await app.press("Add to review")
+  await app.press("Review 1")
+  await app.press("Submit review")
+  await app.waitFor("id:confirm")
+  await app.press("Remove")
+  await app.waitFor("Pending comments · 0")
+  expect(app.count("id:confirm")).toBe(0)
+})
+
+test("plain comments and suggested edits survive switching modes and views", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Changes 1")
+  await app.press("text:+  persistDraft()")
+  await app.type("id:inline", "Keep the fallback")
+  await app.press("Suggest edit")
+  await app.type("id:inline", " // suggested")
+  const suggestion = app.value("id:inline")
+  expect(suggestion).toContain("// suggested")
+  await app.press("Plain comment")
+  expect(app.value("id:inline")).toBe("Keep the fallback")
+  await app.press("Discussion")
+  await app.press("Changes 1")
+  await app.press("text:+  persistDraft()")
+  expect(app.value("id:inline")).toBe("Keep the fallback")
+  await app.press("Suggest edit")
+  expect(app.value("id:inline")).toBe(suggestion)
+})
+
+test("reply drafts survive panel navigation and are scoped to the conversation", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Reply")
+  await app.type("id:action-body", "For #143")
+  await app.press("Settings")
+  await app.keyboard.press("mod+shift+d")
+  await app.waitFor("6 items")
+  await app.press("Back")
+  expect(app.value("id:action-body")).toBe("For #143")
+  await app.press("id:item-studio/tools#142")
+  await app.press("Reply")
+  expect(app.value("id:action-body")).toBe("")
+  await app.press("id:item-studio/desktop#143")
+  await app.press("Reply")
+  expect(app.value("id:action-body")).toBe("For #143")
+})
+
+test("new issue and PR text is separate and returning requires a fresh confirmation", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Issue +")
+  await app.type("id:create-title", "Draft issue")
+  await app.press("Create issue")
+  await app.waitFor("Confirm create issue")
+  await app.press("Settings")
+  await app.press("New PR")
+  expect(app.value("id:create-title")).toBe("")
+  await app.type("id:create-title", "Draft PR")
+  await app.press("Issue +")
+  expect(app.value("id:create-title")).toBe("Draft issue")
+  expect(app.count("Confirm create issue")).toBe(0)
+  await app.press("New PR")
+  expect(app.value("id:create-title")).toBe("Draft PR")
+})
+
+for (const [start, confirm] of [
+  ["Done all", "Mark 6 items done locally"],
+  ["Read all ↗", "Mark 6 threads read on GitHub"],
+]) {
+  test(start + " cannot carry over to another repository search", async () => {
+    const app = await open("./Demo.tsx", desktop)
+    await app.press(start)
+    await app.waitFor(confirm)
+    await app.press("Repositories")
+    await app.press("Private only")
+    await app.press("Open PRs")
+    await app.waitFor("3 items")
+    expect(app.count(confirm)).toBe(0)
+    await app.press("Inbox")
+    await app.waitFor("6 items")
+  })
+}
+
+test("active filters, selected tabs and unavailable actions expose their state", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  expect(app.accessibility("label:Comment")?.disabled).toBe(true)
+  expect(app.accessibility("Discussion")).toMatchObject({ role: "tab", selected: true })
+  await app.type("id:comment", "Ready")
+  expect(app.accessibility("label:Comment")?.disabled).toBe(false)
+  await app.press("Repositories")
+  expect(app.accessibility("Private only")?.pressed).toBe("false")
+  await app.press("Private only")
+  expect(app.accessibility("Private only")?.pressed).toBe("true")
+})
+
+test("group validation stays with the name until corrected", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Settings")
+  for (let i = 0; i < 2; i++) {
+    await app.press("New comments")
+    await app.press("Add rule")
+  }
+  const error = "Choose a unique group name."
+  await app.waitFor(error)
+  expect(app.accessibility("id:group-name")?.description).toBe(error)
+  await app.type("id:group-name", " 2")
+  expect(app.count(error)).toBe(0)
+})
+
+test("removing offline snapshots shows the affected count and requires confirmation", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Settings")
+  await app.press("Prefetch PR diffs")
+  await app.press("Remove offline snapshots")
+  await app.waitFor("Remove 6 snapshots")
+  await app.press("Cancel")
+  await app.press("Remove offline snapshots")
+  await app.press("id:confirm-remove-snapshots")
+  await app.waitFor("Prefetch PR diffs")
+})
+
+test("a narrow window keeps folders, results and the reader reachable", async () => {
+  const app = await open("./Demo.tsx", { width: 320, height: 680 })
+  await app.press("Folders")
+  await app.press("Comments")
+  await app.press("id:item-studio/desktop#143")
+  await app.press("Changes 1")
+  await app.press("text:+  persistDraft()")
+  await app.type("id:inline", "Readable on a small screen")
+  await app.press("Add to review")
+  await app.press("Review 1")
+  await app.waitFor("Readable on a small screen")
+})
+
+test("double text size allows folder names to grow without overlap", async () => {
+  const app = await open("./Demo.tsx", { ...desktop, fontScale: 2 })
+  await app.press("Folders")
+  const review = app.layout("text:Review requests")!
+  const mine = app.layout("text:My pull requests")!
+  expect(review.y + review.height <= mine.y).toBe(true)
+  await app.press("My pull requests")
+  await app.waitFor("1 item")
+})
+
+test("switching panes at 200 percent zoom preserves the editor and returns to the review", async () => {
+  const app = await open("./Demo.tsx", { ...desktop, uiScale: 2 })
+  await app.press("Changes 1")
+  await app.press("text:+  persistDraft()")
+  await app.type("id:inline", "Review at double scale")
+  await app.press("List")
+  await app.press("Reader")
+  expect(app.value("id:inline")).toBe("Review at double scale")
+  await app.press("Add to review")
+  await app.press("Review 1")
+  await app.waitFor("Review at double scale")
+  await app.press("Submit review")
+  await app.press("Confirm submit review")
+  await app.waitFor("Pending comments · 0")
+})

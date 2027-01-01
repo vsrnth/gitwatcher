@@ -30,7 +30,7 @@ export function commitRequest(i: Item, j: Job, content: string): [string, string
     !change.path ||
     change.path.split("/").some((p) => !p || p === "." || p === "..")
   )
-    throw Error("Invalid suggestion")
+    throw Error("This suggestion is incomplete. Reload the pull request and select it again.")
   const bytes = Buffer.from(content, "base64"),
     text = bytes.toString("utf8")
   if (
@@ -38,7 +38,7 @@ export function commitRequest(i: Item, j: Job, content: string): [string, string
     text.includes("\0") ||
     Buffer.from(text).toString("base64") !== bytes.toString("base64")
   )
-    throw Error("Only small UTF-8 source files are supported.")
+    throw Error("Only small UTF-8 files are supported. Review this suggestion on GitHub.")
   const sep = text.includes("\r\n") ? "\r\n" : "\n"
   const lines = text.split(sep)
   if (
