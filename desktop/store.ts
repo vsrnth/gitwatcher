@@ -191,7 +191,7 @@ export function createStore(demo = false, gh = github) {
     }
     reset()
     if (!process.dataDir)
-      throw Error("Local storage is unavailable. Check app folder permissions and restart LocalGit.")
+      throw Error("Local storage is unavailable. Check app folder permissions and restart gitwatcher.")
     // Linux may create the XDG application directory before the first sync.
     const dir = process.platform === "linux" ? process.dataDir + "/accounts" : process.dataDir
     if (!(await exists(dir))) await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -217,7 +217,7 @@ export function createStore(demo = false, gh = github) {
       const e = events[0]
       const ok = await Notifications.show({
         id: i.key,
-        title: b.previews ? i.repo + " · " + i.title : "LocalGit",
+        title: b.previews ? i.repo + " · " + i.title : "gitwatcher",
         body:
           b.previews && e
             ? (e.who + " · " + e.body).slice(0, 130)
@@ -767,7 +767,7 @@ export function createStore(demo = false, gh = github) {
     try {
       const ok = await Notifications.show({
         id: "test",
-        title: "LocalGit",
+        title: "gitwatcher",
         body: "Your notification preview is working.",
       })
       flash(ok ? "Test notification sent." : "Check your desktop notification settings.")

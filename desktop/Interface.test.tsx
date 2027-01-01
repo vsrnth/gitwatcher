@@ -165,7 +165,7 @@ test("merge methods state the consequence before and during confirmation", async
 test("the launcher names watching before opening a link or repository", async () => {
   const app = await open("./Demo.tsx", desktop)
   await app.keyboard.press("mod+t")
-  await app.waitFor("Open in LocalGit")
+  await app.waitFor("Open in gitwatcher")
   await app.type("id:launcher", "studio/desktop")
   await app.waitFor("Watch repository")
   await app.type("id:launcher", "#143")

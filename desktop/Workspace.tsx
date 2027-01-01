@@ -62,7 +62,7 @@ function searchAction(value: string) {
 }
 const folderHints: Record<string, string> = {
   Saved: "Select Save on a conversation to keep it here.",
-  Watching: "Open a PR or issue link to watch it in LocalGit.",
+  Watching: "Open a PR or issue link to watch it in gitwatcher.",
   Later: "Choose Later in Manage to return to a conversation.",
   Snoozed: "Choose a snooze duration in Manage to pause a conversation.",
   Muted: "Mute a conversation in Manage to silence its alerts.",
@@ -132,7 +132,7 @@ function Settings(props: { s: Store }) {
       <Rules s={s} />
       <Label text="Watched repositories" size={16} strong />
       <Label
-        text="Enter owner/repo in search to watch its open PRs in LocalGit. Use a PR or issue link to watch one conversation."
+        text="Enter owner/repo in search to watch its open PRs in gitwatcher. Use a PR or issue link to watch one conversation."
         color={muted}
       />
       <Each of={b().repos}>
@@ -176,9 +176,9 @@ function Settings(props: { s: Store }) {
           <Label
             fill
             color={muted}
-            text="If your desktop has no tray icon, launch LocalGit again to reopen the inbox."
+            text="If your desktop has no tray icon, launch gitwatcher again to reopen the inbox."
           />
-          <Button label="Quit LocalGit" on={() => Application.quit()} />
+          <Button label="Quit gitwatcher" on={() => Application.quit()} />
         </View>
       </If>
       <If when={s.box().alerts}>
@@ -777,7 +777,7 @@ export function Workspace(props: { s: Store }) {
         >
           <View style={{ ...row, padding: 6 }}>
             <Image src={icon} style={{ width: 34, height: 34 }} />
-            <Label fill strong size={18} text="LocalGit" />
+            <Label fill strong size={18} text="gitwatcher" />
             <Button small label="＋" hint="Open a PR or issue" on={launch} />
           </View>
           <Scroll
@@ -1068,7 +1068,7 @@ export function Workspace(props: { s: Store }) {
           <If when={s.panel() === "Launcher"}>
             <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
               <View style={row}>
-                <Label fill strong text="Open in LocalGit" size={18} />
+                <Label fill strong text="Open in gitwatcher" size={18} />
                 <Button label="Back" on={() => s.panel.set("")} />
               </View>
               <View style={row}>
@@ -1089,7 +1089,7 @@ export function Workspace(props: { s: Store }) {
               </View>
               <Label
                 color={muted}
-                text="Opening a PR or issue link adds it to Watching. Enter owner/repo to watch its open PRs. This only affects LocalGit."
+                text="Opening a PR or issue link adds it to Watching. Enter owner/repo to watch its open PRs. This only affects gitwatcher."
               />
               <Label strong text="Recently opened" />
               <Each of={[...new Set([...s.history()].reverse())]}>

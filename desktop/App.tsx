@@ -38,7 +38,7 @@ function App() {
     Tray.set({
       icon: platform.os === "linux" ? linuxIcon : tray,
       title: [{ text: String(n) }],
-      tooltip: "LocalGit · " + n + " unseen",
+      tooltip: "gitwatcher · " + n + " unseen",
       onClick: show,
       menu: [
         {
@@ -67,7 +67,7 @@ function App() {
   return (
     <Window
       id="main"
-      title={platform.os === "linux" && badge() ? "LocalGit · " + badge() + " unseen" : "LocalGit"}
+      title={platform.os === "linux" && badge() ? "gitwatcher · " + badge() + " unseen" : "gitwatcher"}
       minSize={{ width: 320, height: 680 }}
       defaultSize={{ width: 1320, height: 840 }}
       restoreBounds
