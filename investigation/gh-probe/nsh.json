@@ -1,0 +1,7 @@
+{
+  "name": "gitwatcher Probe",
+  "id": "dev.localgit.probe",
+  "version": "0.1.0",
+  "build": 1,
+  "capabilities": { "windows": true, "process": { "execute": ["/opt/homebrew/bin/gh"] } }
+}

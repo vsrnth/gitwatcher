@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'sha256-BOOT_HASH' blob:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Changed files</title>
+  <style>
+    :root {
+      background: var(--surface);
+      --rail: clamp(195px, 32vw, 300px);
+      --mono: Menlo, "DejaVu Sans Mono", monospace;
+      font: 13px system-ui;
+      color: var(--ink);
+      color-scheme: light;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      display: flex;
+      height: 100dvh;
+      overflow: hidden;
+      border-block: 1px solid var(--edge);
+    }
+    nav,
+    main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    nav {
+      width: var(--rail);
+      background: var(--inset);
+    }
+    main {
+      flex: 1;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      padding: 0 9px;
+      gap: 7px;
+      min-height: 38px;
+      flex: none;
+      border-bottom: 1px solid var(--edge);
+    }
+    #count {
+      font-weight: 600;
+      padding-inline-start: 14px;
+    }
+    #toolbar,
+    #actions,
+    #layout {
+      flex-wrap: wrap;
+    }
+    #toolbar {
+      padding-block: 3px;
+    }
+    #file,
+    #actions {
+      display: flex;
+      align-items: center;
+      gap: inherit;
+      min-width: 0;
+    }
+    #file {
+      flex: 1 1 17ch;
+    }
+    #actions {
+      margin-inline-start: auto;
+      justify-content: end;
+    }
+    button[aria-haspopup="dialog"] {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+      color: inherit;
+      font: 12px var(--mono);
+      padding-inline: 0;
+    }
+    button[aria-haspopup="dialog"]::after {
+      content: "";
+      flex: none;
+      width: 5px;
+      height: 5px;
+      margin: 0 3px 3px;
+      border: solid var(--muted);
+      border-width: 0 1px 1px 0;
+      transform: rotate(45deg);
+    }
+    button[aria-haspopup="dialog"] span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    dialog {
+      width: min(480px, 92%);
+      max-height: 85%;
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+      padding: 14px;
+      color: var(--ink);
+    }
+    dialog::backdrop {
+      background: #18362b40;
+    }
+    dialog form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #detail-text {
+      margin: 10px 0 0;
+      font: 12px/1.6 var(--mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    button {
+      font: 500 12px system-ui;
+      color: var(--muted);
+      cursor: pointer;
+      background: transparent;
+      border: none;
+      border-radius: 5px;
+      padding: 4px 7px;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    @media (hover: hover) {
+      button:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      #divider:hover,
+      #divider:hover::before {
+        background: var(--accent);
+      }
+    }
+    button[aria-pressed] {
+      -webkit-tap-highlight-color: transparent;
+    }
+    button[aria-pressed="true"] {
+      background: var(--soft);
+      color: var(--accent);
+      text-decoration: underline 2px;
+      text-underline-offset: 3px;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    #layout {
+      display: flex;
+      max-width: 100%;
+      gap: 1px;
+      background: var(--pale);
+      padding: 2px;
+      border-radius: 7px;
+    }
+    #divider {
+      width: 1px;
+      background: var(--edge);
+      position: relative;
+      z-index: 2;
+      touch-action: none;
+      cursor: col-resize;
+    }
+    #divider::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: -2px;
+      transform: translateY(-50%);
+      width: 5px;
+      height: 36px;
+      border-radius: 3px;
+      background: var(--handle);
+    }
+    #divider::after {
+      content: "";
+      position: absolute;
+      inset: 0 -4px;
+    }
+    #divider:focus-visible,
+    #divider:focus-visible::before {
+      background: var(--accent);
+    }
+    #tree,
+    #diff {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    #tree {
+      padding: 5px 0;
+      --trees-font-size-override: 12px;
+      --trees-accent-override: var(--accent);
+      --trees-bg-override: var(--inset);
+      --trees-fg-override: var(--ink);
+      --trees-bg-muted-override: var(--soft);
+      --trees-selected-bg-override: var(--rowSelected);
+      --trees-status-added-override: var(--addition);
+      --trees-status-deleted-override: var(--deletion);
+      --trees-status-modified-override: var(--modification);
+      --trees-status-renamed-override: var(--rename);
+    }
+    #tree > *,
+    diffs-container {
+      color-scheme: light;
+    }
+    #tree > * {
+      height: 100%;
+      display: block;
+    }
+    #diff {
+      --diffs-font-family: var(--mono);
+      --diffs-font-size: 12px;
+      --diffs-line-height: 21px;
+      --diffs-fg-number-override: var(--muted);
+      --diffs-addition-color-override: var(--addition);
+      --diffs-deletion-color-override: var(--deletion);
+      --diffs-fg-number-addition-override: var(--addition);
+      --diffs-fg-number-deletion-override: var(--deletion);
+      --diffs-bg-addition-emphasis-override: var(--addedWord);
+      --diffs-bg-deletion-emphasis-override: var(--deletedWord);
+      --diffs-bg-search-match-override: var(--matchSurface);
+      --diffs-bg-search-match-current-override: var(--currentMatchSurface);
+      --diffs-fg-search-match-override: var(--ink);
+      --diffs-fg-search-match-current-override: var(--ink);
+    }
+    .section {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      background: var(--statusSurface);
+      color: var(--muted);
+    }
+    .section button {
+      color: var(--accent);
+    }
+    #empty {
+      margin: 18px;
+      color: var(--muted);
+    }
+    [hidden],
+    body.closed :is(nav, #divider) {
+      display: none;
+    }
+    @media (max-width: 580px) {
+      nav {
+        position: absolute;
+        top: var(--toolbar-bottom);
+        inset-inline-start: 0;
+        bottom: 0;
+        width: min(320px, 93vw);
+        z-index: 5;
+        border-inline-end: 1px solid var(--edge);
+        box-shadow: 0 6px 14px var(--overlayShadow);
+      }
+      #divider {
+        display: none;
+      }
+      header {
+        padding: 0 4px;
+        gap: 3px;
+      }
+      button {
+        padding-inline: 5px;
+      }
+    }
+  </style>
+  <body hidden>
+    <nav aria-label="Changed files">
+      <header id="count"></header>
+      <div id="tree"></div>
+    </nav>
+    <div
+      id="divider"
+      role="separator"
+      tabindex="0"
+      aria-label="Resize file tree"
+      aria-orientation="vertical"
+    ></div>
+    <main>
+      <header id="toolbar">
+        <div id="file">
+          <button id="toggle" aria-controls="tree">Files</button>
+          <button id="path" aria-haspopup="dialog"><span dir="ltr"></span></button>
+        </div>
+        <div id="actions">
+          <button id="find" title="Find in patch">Find</button>
+          <div id="layout" role="group" aria-label="Diff layout">
+            <button id="unified" aria-pressed="true">Unified</button>
+            <button id="split" aria-pressed="false">Split</button>
+          </div>
+        </div>
+      </header>
+      <p id="empty" hidden></p>
+      <div id="diff" tabindex="0" aria-label="Patch"></div>
+    </main>
+    <dialog id="detail" aria-labelledby="detail-heading" aria-describedby="detail-text">
+      <form method="dialog">
+        <strong id="detail-heading"></strong>
+        <button autofocus>Close</button>
+      </form>
+      <p id="detail-text" dir="ltr"></p>
+    </dialog>
+    <script>
+      BOOT_SCRIPT
+    </script>
+  </body>
+</html>

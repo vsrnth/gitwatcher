@@ -1,0 +1,53 @@
+// The native shell and the bundled review page share one light palette.
+const green = "#087058"
+const red = "#ac4140"
+const white = "#ffffff"
+const gray = "#596a67"
+const mint = "#e3f7eb"
+
+export const ink = "#1a2d2a"
+export const muted = gray
+export const surface = white
+export const pale = "#f4f7f6"
+export const inset = "#f8faf9"
+export const secondarySurface = "#f2f6f4"
+export const statusSurface = "#edf3f0"
+export const confirmationSurface = "#f6faf8"
+export const edge = "#dce4e1"
+export const fieldBorder = "#788a85"
+export const handle = gray
+export const overlayShadow = "#18362b1a"
+
+export const accent = green
+export const accentFill = green
+export const accentHover = "#045642"
+export const onFill = white
+export const soft = "#e0f2eb"
+export const hover = "#e4ece9"
+export const rowHover = "#eff5f2"
+export const rowSelected = "#e8f5f0"
+export const navigationHover = "#e4eeea"
+export const navigationSelected = "#d7ebe3"
+export const danger = red
+export const dangerFill = red
+export const dangerHover = "#882c2c"
+export const dangerSurface = "#fff0ed"
+export const success = "#17632e"
+export const successSurface = mint
+export const pending = "#744b08"
+export const pendingSurface = "#fff3d6"
+
+export const addition = "#075f43"
+export const deletion = "#963430"
+export const modification = "#19567e"
+export const rename = "#714b06"
+export const addedSurface = mint
+export const deletedSurface = "#ffebe9"
+export const addedWord = "#ccefdc"
+export const deletedWord = "#ffdbd6"
+export const sectionSurface = "#eaf2fc"
+export const lineHover = "#dbeafa"
+export const lineSelected = "#d7e9fb"
+export const matchSurface = "#ffedaa"
+export const currentMatchSurface = "#cfe5ff"
+export const merged = "#6841ab"
