@@ -24,7 +24,7 @@ await app.press("Unmark file")
 await app.waitFor("1 / 2 reviewed")
 await app.waitFor("id:review-ready", {timeout:12000})
 await app.press("Unmark file")
-await app.waitFor("No matching files")
+await app.waitFor("No reviewed files.")
 await app.press("Reviewed")
 await app.waitFor("id:review-ready", {timeout:12000})
 EOF

@@ -2,6 +2,7 @@ import { FileTree, type GitStatusEntry } from "@pierre/trees"
 import { CodeView, processFile, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
 import * as colors from "../desktop/colors"
 import type { ReviewPage } from "../desktop/reviewPage"
+import { countText } from "../desktop/countText"
 
 declare global {
   interface Window {
@@ -136,7 +137,10 @@ function updateTree(page: ReviewPage) {
         const file = files.get(item.path)
         if (!file) return null
         const summary =
-          (file.reviewed ? "Reviewed, " : "") + file.additions + " additions, " + file.deletions + " deletions"
+          (file.reviewed ? "Reviewed, " : "") +
+          countText(file.additions, "{count} addition", "{count} additions") +
+          ", " +
+          countText(file.deletions, "{count} deletion", "{count} deletions")
         return {
           text: summary,
           title: summary,
@@ -157,7 +161,7 @@ function updateTree(page: ReviewPage) {
     })
     if (samePaths && expanded) tree.setExpandedPaths(expanded)
     tree.render({ containerWrapper: el("tree") })
-    el("count").textContent = paths.length + (paths.length === 1 ? " changed file" : " changed files")
+    el("count").textContent = countText(paths.length, "{count} changed file", "{count} changed files")
   } else if (page.path === state?.path) return
   if (page.path !== state?.path) {
     for (let i = page.path.indexOf("/"); i >= 0; i = page.path.indexOf("/", i + 1)) {
@@ -288,8 +292,14 @@ function render(page: ReviewPage) {
     }
     el("empty").hidden = items.length > 0
     el("empty").textContent = page.patch
-      ? "No matching sections"
+      ? "No sections match the review filters."
       : "Patch unavailable or binary. Open the file on GitHub."
+    if (!items.length && page.patch && !page.readOnly) {
+      const clear = document.createElement("button")
+      clear.textContent = "Clear filters"
+      clear.onclick = () => send("clearFilters")
+      el("empty").append(clear)
+    }
     el("find").hidden = items.length === 0
     if (!items.length) code.closeSearch()
     code.setItems(items)

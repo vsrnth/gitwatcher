@@ -209,7 +209,8 @@ export function metadata(p: any): Metadata {
 }
 export async function loadIssue(i: Item) {
   const p = (await api("repos/" + i.repo + "/issues/" + i.number)).data
-  if (p.pull_request) throw Error("This is a pull request. Open its /pull/ link.")
+  // GitHub also accepts PR numbers on the issues endpoint.
+  if (p.pull_request) return null
   return {
     events: await feedback(i),
     detail: null,
@@ -461,6 +462,11 @@ export function request(i: Item, j: Job): [string, string, unknown?] {
       return [pr + "/merge", "PUT", { sha: j.head, merge_method: j.action.toLowerCase() }]
   }
 }
+export class StaleNotification extends Error {
+  constructor() {
+    super("New activity arrived. Discard this request, sync, then mark the notification again.")
+  }
+}
 export async function execute(i: Item, j: Job, account: number, transport: typeof api = api) {
   if ((await transport("user")).data.id !== account) throw Error("GitHub account changed. Sync again.")
   if (j.action === "Commit suggestion") {
@@ -504,7 +510,7 @@ export async function execute(i: Item, j: Job, account: number, transport: typeo
   }
   if (j.tid && ["Read on GitHub", "Done on GitHub"].includes(j.action)) {
     const t = (await transport("notifications/threads/" + j.tid)).data
-    if (t.updated_at !== j.stamp) throw Error("New activity arrived. Refresh before clearing it.")
+    if (t.updated_at !== j.stamp) throw new StaleNotification()
   }
   const r = await transport(...request(i, j))
   if (mergeActions.includes(j.action) && !r.data?.merged)

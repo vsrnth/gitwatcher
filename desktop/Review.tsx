@@ -6,7 +6,10 @@ import { Source, Commits } from "./Source"
 import { TextView } from "nsh/base"
 import { View, Scroll, signal, List, computed, fontScale } from "nsh"
 import { type Store, editor, message } from "./store"
+import { actionLabel, confirmLabel } from "./copy"
+import { countText } from "./countText"
 import {
+  type Draft,
   type FileChange,
   type Action,
   lines,
@@ -103,7 +106,7 @@ export function Confirm(props: { s: Store }) {
       }}
     >
       <View style={row}>
-        <Label strong size={15} fill text={a + " · " + job().key} />
+        <Label strong size={15} fill text={actionLabel(a) + " · " + job().key} />
         <Button
           label="Cancel"
           on={() => {
@@ -153,8 +156,7 @@ export function Confirm(props: { s: Store }) {
             job().head?.slice(0, 9) +
             (review
               ? "   ·   " +
-                (job().drafts?.length || 0) +
-                (job().drafts?.length === 1 ? " inline comment" : " inline comments")
+                countText(job().drafts?.length || 0, "{count} inline comment", "{count} inline comments")
               : "   ·   This will merge into " + s.detail()?.base)
           }
         />
@@ -236,7 +238,7 @@ export function Confirm(props: { s: Store }) {
           red={a.startsWith("Close") || a === "Request changes" || (metadata && !body.value().trim())}
           disabled={!ok()}
           id="confirm"
-          label={"Confirm " + a.toLowerCase()}
+          label={confirmLabel(a, body.value())}
           on={send}
         />
       </View>
@@ -314,11 +316,28 @@ function Discussion(props: { s: Store }) {
             </View>
           </View>
         </If>
-        <If when={!events().length && !s.loading()}>
+        <If when={!events().length && !s.loading() && !s.outcome()}>
           <Label
             color={muted}
-            text={i().number ? "No matching feedback." : "Open GitHub to view this notification."}
+            text={
+              !i().number
+                ? "Open GitHub to view this notification."
+                : filter() === "New"
+                  ? "No new feedback."
+                  : filter() === "Unresolved"
+                    ? "No unresolved threads."
+                    : "No feedback yet. Leave a comment to start the discussion."
+            }
           />
+          <If when={filter() !== "All"}>
+            <Button
+              label="Show all"
+              on={() => {
+                focus.set("")
+                filter.set("All")
+              }}
+            />
+          </If>
         </If>
         <Each of={events()}>
           {(e) => (
@@ -642,6 +661,13 @@ function Changes(props: { s: Store }) {
     note.set("")
     find.set("")
   }
+  function clearFilters() {
+    filter.set("")
+    unreviewed.set(false)
+    onlyReviewed.set(false)
+    find.set("")
+    if (!file() && files().length) changeFile(0)
+  }
   function reconcileSelection() {
     const matches = visible()
     const current = s.file()
@@ -817,8 +843,22 @@ function Changes(props: { s: Store }) {
                   </View>
                 )}
               </Each>
-              <If when={!visible().length && !s.loading()}>
-                <Label color={muted} text="No matching files" />
+              <If when={!visible().length && !s.loading() && s.diffReady()}>
+                <Label
+                  color={muted}
+                  text={
+                    filter()
+                      ? `No files match “${filter()}”.`
+                      : onlyReviewed()
+                        ? "No reviewed files."
+                        : unreviewed()
+                          ? "No unreviewed files."
+                          : "No files changed."
+                  }
+                />
+                <If when={filter() || onlyReviewed() || unreviewed()}>
+                  <Button label="Clear filters" on={clearFilters} />
+                </If>
               </If>
             </Scroll>
           </If>
@@ -901,7 +941,8 @@ function Changes(props: { s: Store }) {
                   if (action.type === "file") {
                     const k = files().findIndex((f) => f.filename === action.path)
                     if (k >= 0 && k !== s.file()) changeFile(k)
-                  } else if (action.type === "section") markHunk(action.section)
+                  } else if (action.type === "clearFilters") clearFilters()
+                  else if (action.type === "section") markHunk(action.section)
                   else selectLine(action.last, action.side, action.start)
                 }}
               />
@@ -909,6 +950,13 @@ function Changes(props: { s: Store }) {
           >
             <If when={!file()?.patch}>
               <Label text="Patch unavailable or binary. Open the file on GitHub." color={muted} />
+            </If>
+            <If when={file()?.patch && !diff().length}>
+              <Label
+                color={muted}
+                text={find() ? `No lines match “${find()}”.` : "No sections match the review filters."}
+              />
+              <Button label="Clear filters" on={clearFilters} />
             </If>
             <List
               ref={(node) => {
@@ -1057,6 +1105,15 @@ function Review(props: { s: Store }) {
   const editKey = (k: number) => JSON.stringify(["draft", i().key, k, i().drafts[k]])
   const editing = signal(i().drafts.findIndex((_, k) => s.editors.has(editKey(k))))
   const body = signal(s.editors.get(editKey(editing())) || "")
+  const removed = signal<{ draft: Draft; index: number }[]>([])
+  function undoRemove() {
+    const last = removed().at(-1)
+    if (!last || s.sending() || editing() !== -1) return
+    invalidateReview(s)
+    i().drafts.splice(last.index, 0, last.draft)
+    removed.set(removed().slice(0, -1))
+    s.touch()
+  }
   function finishEdit() {
     s.editors.delete(editKey(editing()))
     editing.set(-1)
@@ -1074,9 +1131,17 @@ function Review(props: { s: Store }) {
     <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 14 }}>
       <Label
         color={muted}
-        text={unresolved() + (unresolved() === 1 ? " unresolved thread" : " unresolved threads")}
+        text={countText(unresolved(), "{count} unresolved thread", "{count} unresolved threads")}
       />
       <Label strong size={15} text={"Pending comments · " + i().drafts.length} />
+      <If when={removed().at(-1)}>
+        {(last) => (
+          <View style={wrap} ref={(node) => node.reveal({ vertical: "nearest", animated: false })}>
+            <Label text={`Draft removed · ${last().draft.path} L${last().draft.line}`} />
+            <Button label="Undo" disabled={!!s.sending() || editing() !== -1} on={undoRemove} />
+          </View>
+        )}
+      </If>
       <Each of={i().drafts}>
         {(c, k) => (
           <View style={{ ...rule, gap: 8, paddingBottom: 10 }}>
@@ -1132,12 +1197,14 @@ function Review(props: { s: Store }) {
               <Button
                 small
                 red
-                label="Remove"
+                label="Remove draft"
                 disabled={!!s.sending() || editing() !== -1}
                 on={() => {
                   invalidateReview(s)
                   s.moving.set(null)
-                  i().drafts.splice(k(), 1)
+                  const index = k()
+                  const [draft] = i().drafts.splice(index, 1)
+                  removed.set([...removed(), { draft, index }])
                   s.touch()
                 }}
               />
@@ -1222,7 +1289,7 @@ function Review(props: { s: Store }) {
             when={d()?.queue || d()?.queued}
             else={
               <Each of={d()?.methods || mergeActions}>
-                {(a) => <Button label={a()} on={() => s.draft(a() as Action)} />}
+                {(a) => <Button label={actionLabel(a())} on={() => s.draft(a() as Action)} />}
               </Each>
             }
           >
@@ -1233,7 +1300,9 @@ function Review(props: { s: Store }) {
           </If>
           <If when={d()?.auto && d()?.stack?.length}>
             <Each of={d()?.methods || mergeActions}>
-              {(m) => <Button label={"Stack · " + m()} on={() => s.draft("Auto-merge stack", "", m())} />}
+              {(m) => (
+                <Button label={"Stack auto-merge · " + m()} on={() => s.draft("Auto-merge stack", "", m())} />
+              )}
             </Each>
           </If>
           <If when={d()?.disableAuto}>
@@ -1243,7 +1312,7 @@ function Review(props: { s: Store }) {
             <Each of={d()?.methods || mergeActions}>
               {(method) => (
                 <Button
-                  label={"Auto · " + method()}
+                  label={"Auto-merge · " + method()}
                   on={() => s.draft("Enable auto-merge", "", method())}
                 />
               )}
@@ -1299,7 +1368,7 @@ function Manage(props: { s: Store }) {
       <Label text="Local inbox" size={15} strong />
       <View style={wrap}>
         <Button
-          label={hasNew(i()) ? "Mark seen" : "Mark unread"}
+          label={hasNew(i()) ? "Mark done locally" : "Mark unread"}
           on={() =>
             local(() => {
               if (hasNew(i())) acknowledge(i())
@@ -1323,7 +1392,7 @@ function Manage(props: { s: Store }) {
           }
         />
         <Button
-          label={i().saved ? "Unsave" : "Bookmark"}
+          label={i().saved ? "Unsave" : "Save"}
           on={() => local(() => (i().saved = !i().saved))}
         />
         <Button
@@ -1427,8 +1496,7 @@ export function Reader(props: { s: Store }) {
             <Button small label="Reload" on={() => s.refresh(i())} />
             <Button small label="GitHub ↗" on={() => s.open(i().url)} />
             <Button
-              active={!!i().saved}
-              label={i().saved ? "Saved" : "Save"}
+              label={i().saved ? "Unsave" : "Save"}
               on={() => {
                 i().saved = !i().saved
                 s.touch()

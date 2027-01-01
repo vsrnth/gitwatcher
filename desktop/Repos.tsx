@@ -94,11 +94,22 @@ export function Repos(props: { s: Store }) {
           <Label
             color={muted}
             text={
-              filter() || privateOnly()
-                ? "No matching repositories. Try clearing the filters."
-                : "No repositories found. Check your GitHub account and access."
+              filter()
+                ? `No loaded repositories match “${filter()}”.`
+                : privateOnly()
+                  ? "No private repositories loaded."
+                  : "No repositories found. Check your GitHub account and access."
             }
           />
+          <If when={filter() || privateOnly()}>
+            <Button
+              label="Clear filters"
+              on={() => {
+                filter.set("")
+                privateOnly.set(false)
+              }}
+            />
+          </If>
         </If>
       }
     >
@@ -112,8 +123,8 @@ export function Repos(props: { s: Store }) {
           </View>
           <View style={{ ...wrap, maxWidth: "100%" }}>
             <Button label="Open PRs" on={() => s.find("is:open repo:" + r().full_name)} />
-            <Button label="Issues" on={() => s.find("is:issue is:open repo:" + r().full_name)} />
-            <Button label="Closed" on={() => s.find("is:closed repo:" + r().full_name)} />
+            <Button label="Open issues" on={() => s.find("is:issue is:open repo:" + r().full_name)} />
+            <Button label="Closed PRs" on={() => s.find("is:closed repo:" + r().full_name)} />
             <Button
               label={s.box().repos.includes(r().full_name) ? "Unwatch" : "Watch"}
               on={() => {

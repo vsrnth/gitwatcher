@@ -18,6 +18,8 @@ import {
 } from "nsh"
 import { editor, type Store } from "./store"
 import { Reader } from "./Review"
+import { actionLabel } from "./copy"
+import { countText } from "./countText"
 import {
   Button,
   Label,
@@ -42,6 +44,7 @@ import {
   type Job,
   ensure,
   validRepo,
+  parseItemLink,
   count,
   hasNew,
   match,
@@ -53,6 +56,19 @@ import {
 import icon from "./Icon.svg"
 import { FolderIcon, folders } from "./FolderIcon"
 
+function searchAction(value: string) {
+  if (parseItemLink(value)) return "Watch and open"
+  return validRepo(value.trim()) ? "Watch repository" : "Search GitHub"
+}
+const folderHints: Record<string, string> = {
+  Saved: "Select Save on a conversation to keep it here.",
+  Watching: "Open a PR or issue link to watch it in LocalGit.",
+  Later: "Choose Later in Manage to return to a conversation.",
+  Snoozed: "Choose a snooze duration in Manage to pause a conversation.",
+  Muted: "Mute a conversation in Manage to silence its alerts.",
+  Done: "Select Done on a conversation to move it here.",
+  Hidden: "Hide an inbox group in Settings to move its items here.",
+}
 function settingsChange(s: Store, fn: () => void) {
   fn()
   s.touch()
@@ -79,17 +95,17 @@ function Settings(props: { s: Store }) {
       <View style={wrap}>
         <Button
           active={b().alerts}
-          label={b().alerts ? "Banners on" : "Enable banners"}
+          label="Show notification banners"
           on={s.enable}
         />
         <Button
           active={b().previews}
-          label={b().previews ? "Hide private previews" : "Show private previews"}
+          label="Show private previews"
           on={() => settingsChange(s, () => (b().previews = !b().previews))}
         />
         <Button
           active={s.launch()}
-          label={s.launch() ? "Disable login launch" : "Launch at login"}
+          label="Launch at login"
           on={s.startup}
         />
       </View>
@@ -116,7 +132,7 @@ function Settings(props: { s: Store }) {
       <Rules s={s} />
       <Label text="Watched repositories" size={16} strong />
       <Label
-        text="Enter owner/repo in search and press Return to follow its open PRs. Paste a PR URL to watch one pull request."
+        text="Enter owner/repo in search to watch its open PRs in LocalGit. Use a PR or issue link to watch one conversation."
         color={muted}
       />
       <Each of={b().repos}>
@@ -202,15 +218,17 @@ function Outbox(props: { s: Store }) {
       <Label
         color={muted}
         text={
-          s.box().jobs.length
-            ? "Check GitHub before retrying. A connection failure can happen after an action succeeds."
-            : "Everything has been sent."
+          !s.box().jobs.length
+            ? "Outbox is empty. Failed or interrupted submissions appear here."
+            : s.box().jobs.every((j) => j.staleNotification)
+              ? "New activity has made these requests out of date."
+              : "Check GitHub before retrying. A connection failure can happen after an action succeeds."
         }
       />
       <Each of={s.box().jobs}>
         {(j) => (
           <View style={{ ...rule, paddingBottom: 16, gap: 10 }}>
-            <Label strong text={j().action + " · " + j().key} />
+            <Label strong text={actionLabel(j().action) + " · " + j().key} />
             <View selectable style={{ gap: 6 }}>
               <If when={j().title}>
                 <Label strong text={j().title!} />
@@ -276,11 +294,13 @@ function Outbox(props: { s: Store }) {
             />
             <View style={wrap}>
               <Button label="View on GitHub ↗" on={() => s.open(s.box().items[j().key].url)} />
-              <Button
-                disabled={!!s.sending()}
-                label={retry() === j().uid ? "Confirm retry" : "Retry"}
-                on={() => (retry() === j().uid ? s.submit(j()) : retry.set(j().uid))}
-              />
+              <If when={!j().staleNotification}>
+                <Button
+                  disabled={!!s.sending()}
+                  label={retry() === j().uid ? "Confirm retry" : "Retry"}
+                  on={() => (retry() === j().uid ? s.submit(j()) : retry.set(j().uid))}
+                />
+              </If>
               <Button
                 disabled={!!s.sending()}
                 red
@@ -583,14 +603,10 @@ export function Workspace(props: { s: Store }) {
   function batchLabel({ action, targets }: Batch) {
     const n = targets.length
     if (action === "Done locally")
-      return "Mark " + n + (n === 1 ? " item" : " items") + " done locally"
-    return (
-      "Mark " +
-      n +
-      (n === 1 ? " thread" : " threads") +
-      (action === "Read on GitHub" ? " read" : " done") +
-      " on GitHub"
-    )
+      return countText(n, "Mark {count} item done locally", "Mark {count} items done locally")
+    return action === "Read on GitHub"
+      ? countText(n, "Mark {count} thread read on GitHub", "Mark {count} threads read on GitHub")
+      : countText(n, "Mark {count} thread done on GitHub", "Mark {count} threads done on GitHub")
   }
   function confirmBatch() {
     const b = batch()
@@ -883,7 +899,7 @@ export function Workspace(props: { s: Store }) {
             <View style={wrap}>
               <Label grow text={s.folder()} strong size={18} />
               <View style={{ ...wrap, maxWidth: "100%" }}>
-                <Button label="Issue +" on={() => s.panel.set("Create issue")} />
+                <Button label="New issue" on={() => s.panel.set("Create issue")} />
                 <Button label="New PR" primary={compact() && !batch()} on={() => s.panel.set("Create")} />
               </View>
             </View>
@@ -896,7 +912,11 @@ export function Workspace(props: { s: Store }) {
                 change={s.query.set}
                 submit={() => s.find(s.query())}
               />
-              <Button label="Go" on={() => s.find(s.query())} />
+              <Button
+                label={searchAction(s.query())}
+                disabled={!s.query().trim()}
+                on={() => s.find(s.query())}
+              />
             </View>
             <If
               when={batch()}
@@ -904,7 +924,7 @@ export function Workspace(props: { s: Store }) {
                 <View style={wrap}>
                   <Label
                     grow
-                    text={rows().length + (rows().length === 1 ? " item" : " items")}
+                    text={countText(rows().length, "{count} item", "{count} items")}
                     color={muted}
                     size={12}
                   />
@@ -999,11 +1019,24 @@ export function Workspace(props: { s: Store }) {
                 gap: 8,
               }}
             >
-              <Label strong text={s.busy() || "No items here"} />
-              <Label
-                text={s.query() ? "Use Go to search GitHub." : "Sync or choose another view."}
-                color={muted}
-              />
+              <If when={s.query()}>
+                <Label strong text={`No matches for “${s.query()}” in ${s.folder()}.`} />
+                <Button label="Clear filter" on={() => s.query.set("")} />
+              </If>
+              <If when={!s.query() && s.folder() === "Search results"}>
+                <Label strong text={`No GitHub results for “${s.searchTerm()}”.`} />
+                <Button label="Back to Inbox" on={() => go("Inbox")} />
+              </If>
+              <If when={!s.query() && s.folder() !== "Search results"}>
+                <Label strong text={s.busy() || `No items in ${s.folder()}.`} />
+                <If when={!s.busy() && folderHints[s.folder()]}>
+                  <Label text={folderHints[s.folder()]} color={muted} />
+                  <Button label="View all activity" on={() => go("All activity")} />
+                </If>
+                <If when={!s.busy() && !folderHints[s.folder()]}>
+                  <Button label="Sync now" on={() => s.sync(true)} />
+                </If>
+              </If>
             </View>
           </If>
         </View>
@@ -1035,7 +1068,7 @@ export function Workspace(props: { s: Store }) {
           <If when={s.panel() === "Launcher"}>
             <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
               <View style={row}>
-                <Label fill strong text="Open on GitHub" size={18} />
+                <Label fill strong text="Open in LocalGit" size={18} />
                 <Button label="Back" on={() => s.panel.set("")} />
               </View>
               <View style={row}>
@@ -1047,8 +1080,17 @@ export function Workspace(props: { s: Store }) {
                   change={launcher.set}
                   submit={() => s.find(launcher())}
                 />
-                <Button label="Open" primary on={() => s.find(launcher())} />
+                <Button
+                  label={searchAction(launcher())}
+                  disabled={!launcher().trim()}
+                  primary
+                  on={() => s.find(launcher())}
+                />
               </View>
+              <Label
+                color={muted}
+                text="Opening a PR or issue link adds it to Watching. Enter owner/repo to watch its open PRs. This only affects LocalGit."
+              />
               <Label strong text="Recently opened" />
               <Each of={[...new Set([...s.history()].reverse())]}>
                 {(key) => <Button label={key()} on={() => s.switchReview(key())} />}

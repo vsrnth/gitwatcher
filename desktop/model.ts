@@ -175,6 +175,7 @@ export type Job = {
   detailId?: string
   tid?: string
   status?: string
+  staleNotification?: boolean
   original?: string
   title?: string
   base?: string
@@ -230,6 +231,20 @@ export function parsePR(s: string) {
     s.trim(),
   )
   if (m && validRepo(m[1]) && Number.isSafeInteger(+m[2])) return { repo: m[1], number: +m[2] }
+}
+export function parseItemLink(value: string) {
+  const issue = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/([1-9]\d*)(?:[/?#].*)?$/i.exec(
+    value.trim(),
+  )
+  if (issue && validRepo(issue[1]) && Number.isSafeInteger(+issue[2]))
+    return { repo: issue[1], number: +issue[2], type: "Issue" }
+  const pr = parsePR(value)
+  if (pr) return { ...pr, type: "PullRequest" }
+}
+export function identifyPR(item: Item) {
+  item.type = "PullRequest"
+  item.url = "https://github.com/" + item.repo + "/pull/" + item.number
+  delete item.description
 }
 export function ensure(b: Box, repo: string, n: number, type = "PullRequest", tid = "") {
   if (!validRepo(repo)) throw Error("Enter a valid repository in owner/repo format.")

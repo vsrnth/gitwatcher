@@ -61,6 +61,7 @@ test("offline WebKit review", async (t) => {
   const viewer = await openViewer(t)
   const { p, render, last } = viewer
   await render(fixture)
+  await p.getByRole("treeitem", { name: /drafts\.ts, 2 additions, 1 deletion,/ }).waitFor()
   await p.locator('[data-line="8"]').first().click()
   assert.deepEqual(await last(), { type: "line", revision: viewer.revision, side: "LEFT", start: 8, end: 8 })
   await p.locator('[data-line="8"]').last().click()
@@ -85,6 +86,10 @@ test("offline WebKit review", async (t) => {
   await render(reviewed)
   await p.getByText("Unmark section", { exact: true }).nth(1).waitFor()
   assert.equal(await p.locator("file-tree-container").count(), 1)
+  await render({ ...fixture, sections: fixture.sections.map((s) => ({ ...s, visible: false })) })
+  await p.getByText(/No sections match/).waitFor()
+  await p.getByRole("button", { name: "Clear filters" }).click()
+  assert.deepEqual(await last(), { type: "clearFilters", revision: viewer.revision })
   await render({
     ...fixture,
     sections: [{ visible: false, reviewed: true }, fixture.sections[1]],

@@ -11,7 +11,8 @@ import {
   shouldAlert,
   acknowledge,
   validRepo,
-  parsePR,
+  parseItemLink,
+  identifyPR,
   type Item,
   type Box,
   type Job,
@@ -19,13 +20,15 @@ import {
   type Detail,
   type Feedback,
 } from "./model"
-import * as gh from "./github"
+import * as github from "./github"
+import { actionLabel } from "./copy"
+import { countText } from "./countText"
 
 export function message(e: unknown) {
   return e instanceof Error ? e.message : "Something went wrong. Try again."
 }
 const iso = () => new Date().toISOString()
-export function createStore(demo = false) {
+export function createStore(demo = false, gh = github) {
   const box = signal(fresh(), { equals: false }),
     login = signal(""),
     busy = signal(""),
@@ -175,6 +178,7 @@ export function createStore(demo = false) {
     box.set(fresh())
     loading.set("")
     results.set([])
+    searchTerm.set("")
     notice.set("")
     outcome.set("")
   }
@@ -193,8 +197,13 @@ export function createStore(demo = false) {
     if (!(await exists(dir))) await mkdir(dir, { recursive: true, mode: 0o700 })
     const dest = dir + "/github-" + Number(user.id) + ".json"
     const b: Box = (await exists(dest)) ? JSON.parse(await readFile(dest, "utf8")) : fresh()
-    for (const job of b.jobs)
+    for (const job of b.jobs) {
       if (!job.status) job.status = "Interrupted. Verify on GitHub before retrying."
+      if (job.status === "New activity arrived. Refresh before clearing it.") {
+        job.staleNotification = true
+        job.status = new gh.StaleNotification().message
+      }
+    }
     path = dest
     account = user.id
     login.set(user.login)
@@ -213,7 +222,7 @@ export function createStore(demo = false) {
           b.previews && e
             ? (e.who + " · " + e.body).slice(0, 130)
             : events.length
-              ? events.length + " new GitHub update" + (events.length === 1 ? "" : "s")
+              ? countText(events.length, "{count} new GitHub update", "{count} new GitHub updates")
               : "New GitHub activity",
       })
       if (!ok)
@@ -233,6 +242,7 @@ export function createStore(demo = false) {
       const repo = p.repository_url.split("/repos/")[1]
       const fresh = !b.items[repo.toLowerCase() + "#" + p.number]
       const i = ensure(b, repo, p.number, p.pull_request ? "PullRequest" : "Issue")
+      if (p.pull_request && i.type === "Issue") identifyPR(i)
       i.meta = gh.metadata(p)
       i.draft = p.draft
       if (!p.pull_request) i.description = p.body || ""
@@ -434,7 +444,14 @@ export function createStore(demo = false) {
     loading.set("Loading conversation")
     try {
       const fetchStarted = Date.now()
-      const result = i.type === "PullRequest" ? await gh.load(i) : await gh.loadIssue(i)
+      let result = i.type === "PullRequest" ? await gh.load(i) : await gh.loadIssue(i)
+      if (v !== loadingVersion || owner !== epoch) return
+      if (!result) {
+        identifyPR(i)
+        preview.set(null)
+        touch()
+        result = await gh.load(i)
+      }
       if (v !== loadingVersion || owner !== epoch) return
       if ("issue" in result) Object.assign(i, result.issue)
       const d = result.detail
@@ -525,15 +542,9 @@ export function createStore(demo = false) {
   }
   async function find(value: string) {
     if (!account && !demo) return flash("Run gh auth login in Terminal, then sync.")
-    const issueLink = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/issues\/([1-9]\d*)(?:[/?#].*)?$/i.exec(
-      value.trim(),
-    )
-    const p =
-      issueLink && validRepo(issueLink[1])
-        ? { repo: issueLink[1], number: Number(issueLink[2]) }
-        : parsePR(value)
+    const p = parseItemLink(value)
     if (p) {
-      const i = ensure(box(), p.repo, p.number, issueLink ? "Issue" : "PullRequest")
+      const i = ensure(box(), p.repo, p.number, p.type)
       i.pinned = true
       touch()
       select(i)
@@ -541,7 +552,14 @@ export function createStore(demo = false) {
       folder.set("Watching")
       return
     }
+    if (!value.trim()) return
+    const repo = validRepo(value.trim()) ? value.trim() : ""
     if (demo) {
+      if (repo && !box().repos.includes(repo)) {
+        box().repos.push(repo)
+        touch()
+      }
+      searchTerm.set(value.trim())
       results.set(
         Object.values(box().items)
           .filter(
@@ -558,27 +576,27 @@ export function createStore(demo = false) {
       query.set("")
       return
     }
-    if (!value.trim() || !account) return
     const v = epoch
     try {
       flash("Searching GitHub…")
-      const repo = validRepo(value.trim()) ? value.trim() : ""
       const rows = await gh.search(repo ? "is:open repo:" + repo : value)
       if (v !== epoch) return
       applySearch(box(), rows)
       if (repo && !box().repos.includes(repo)) box().repos.push(repo)
+      searchTerm.set(value.trim())
       results.set(rows.map((p) => p.repository_url.split("/repos/")[1].toLowerCase() + "#" + p.number))
       folder.set("Search results")
       pane.set("List")
       panel.set("")
       query.set("")
       touch()
-      flash(rows.length + " results found")
+      flash(countText(rows.length, "{count} result found", "{count} results found"))
     } catch (e) {
       flash(message(e))
     }
   }
   const results = signal<string[]>([])
+  const searchTerm = signal("")
   function draft(action: Action, body = "", target?: string) {
     const i = picked()
     if (!i || preview()) return
@@ -611,7 +629,7 @@ export function createStore(demo = false) {
     )
   }
   async function submit(j: Job) {
-    if (sending()) return
+    if (sending() || j.staleNotification) return
     const b = box(),
       i = b.items[j.key]
     if (!i) return
@@ -651,9 +669,9 @@ export function createStore(demo = false) {
       touch()
       // Once GitHub accepts a write, do not turn a local save failure into a retryable send.
       await save().catch(() =>
-        issue.set("Sent successfully. Local state could not be saved. Check GitHub before retrying."),
+        issue.set("Sent to GitHub. Local changes could not be saved. Check GitHub before retrying."),
       )
-      flash(demo ? "Simulated · " + j.action : "Sent · " + j.action)
+      flash((demo ? "Simulated · " : "Sent · ") + actionLabel(j.action))
       if (["Create PR", "Create issue"].includes(j.action) && result.number) {
         const created = ensure(
           b,
@@ -676,8 +694,13 @@ export function createStore(demo = false) {
         void refresh(i)
     } catch (e) {
       j.status = message(e)
+      if (e instanceof gh.StaleNotification) j.staleNotification = true
       touch()
-      flash("Could not send. Check the outbox before retrying.")
+      flash(
+        j.staleNotification
+          ? "New activity arrived. Discard the outdated request in Outbox."
+          : "Could not send. Check the Outbox before retrying.",
+      )
     } finally {
       sending.set("")
     }
@@ -795,6 +818,7 @@ export function createStore(demo = false) {
     switchTab,
     find,
     results,
+    searchTerm,
     draft,
     reviewCurrent,
     submit,
