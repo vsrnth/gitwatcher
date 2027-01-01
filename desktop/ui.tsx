@@ -1,8 +1,9 @@
-import { colorScheme, fontScale, Text, View } from "nsh"
+import { colorScheme, context, fontScale, Text, View } from "nsh"
 import { Input, type ScrollbarTheme } from "nsh/base"
-import { palettes } from "./colors"
+import { defaultTheme, themes, type ThemeName } from "./colors"
 
-export const colors = () => palettes[colorScheme()]
+export const Theme = context<() => ThemeName>(() => defaultTheme)
+export const colors = () => themes[Theme()()][colorScheme()]
 
 // Inset the outline so the edge of a scroll viewport cannot clip it.
 export const focusRing = () => ({ outlineColor: colors().accent, outlineWidth: 2, outlineOffset: -2 } as const)

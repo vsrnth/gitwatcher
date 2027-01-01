@@ -3,6 +3,7 @@ import { Repos } from "./Repos"
 import { Application } from "nsh/desktop"
 import {
   platform,
+  colorScheme,
   Image,
   View,
   Scroll,
@@ -19,8 +20,10 @@ import { editor, type Store } from "./store"
 import { Reader } from "./Review"
 import { actionLabel } from "./copy"
 import { countText } from "./countText"
+import { themes, themeNames, type ThemeName } from "./colors"
 import {
   colors,
+  Theme,
   Button,
   Label,
   Field,
@@ -72,6 +75,48 @@ function hintsFor(bindings: Record<string, string>) {
     .join("     ")
 }
 
+function ThemeOption(p: { s: Store; name: ThemeName }) {
+  const sample = () => themes[p.name][colorScheme()]
+  const selected = () => p.s.theme() === p.name
+  const size = () => 18 * Math.max(1, fontScale())
+  return (
+    <View
+      role="button"
+      focusable
+      accessibilityLabel={p.name}
+      accessibilityState={{ pressed: selected() }}
+      focusVisibleStyle={focusRing()}
+      hoverStyle={{ backgroundColor: colors().hover }}
+      onPress={() => p.s.chooseTheme(p.name)}
+      style={{
+        ...row,
+        gap: 6,
+        cursor: "pointer",
+        backgroundColor: selected() ? colors().soft : colors().pale,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 6,
+      }}
+    >
+      <View
+        style={{
+          width: size(),
+          height: size(),
+          borderRadius: size() / 2,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: sample().accentFill,
+        }}
+      >
+        <If when={selected()}>
+          <Label text="✓" size={12} strong color={sample().onFill} />
+        </If>
+      </View>
+      <Label text={p.name} size={12} strong color={selected() ? colors().accent : colors().ink} />
+    </View>
+  )
+}
+
 function Settings(props: { s: Store }) {
   const s = props.s
   const b = s.box
@@ -95,6 +140,12 @@ function Settings(props: { s: Store }) {
               on={() => s.chooseAppearance(mode())}
             />
           )}
+        </Each>
+      </View>
+      <View style={wrap}>
+        <Label text="Theme" strong size={16} />
+        <Each of={themeNames}>
+          {(name) => <ThemeOption s={s} name={name()} />}
         </Each>
       </View>
       <Label text="Notification settings" strong size={16} />
@@ -250,7 +301,7 @@ function Outbox(props: { s: Store }) {
                   <View style={{ gap: 4, padding: 10, backgroundColor: colors().pale }}>
                     <Label
                       code
-                      color={colors().accent}
+                      color={colors().fileLink}
                       text={
                         draft().path +
                         " · " +
@@ -459,7 +510,7 @@ function Entry(p: { s: Store; item: Item }) {
         cursor: "pointer",
         backgroundColor: s.selection() === i().key ? colors().rowSelected : colors().surface,
         borderStartWidth: 3,
-        borderStartColor: s.selection() === i().key ? colors().accent : "transparent",
+        borderStartColor: s.selection() === i().key ? colors().selectionIndicator : "transparent",
       }}
     >
       <View style={row}>
@@ -511,6 +562,13 @@ function Entry(p: { s: Store; item: Item }) {
   )
 }
 export function Workspace(props: { s: Store }) {
+  return (
+    <Theme.Provider value={props.s.theme}>
+      <WorkspaceContent s={props.s} />
+    </Theme.Provider>
+  )
+}
+function WorkspaceContent(props: { s: Store }) {
   const s = props.s
   const scale = () => Math.max(1, fontScale())
   const compact = computed(() => windowSize().width < 1050 * scale())

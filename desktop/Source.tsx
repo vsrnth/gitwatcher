@@ -98,7 +98,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
     <View style={{ flexGrow: 1, gap: 10 }}>
       <View style={{ ...wrap, ...pad }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140 }}>
-          <Label code text={path} size={12} />
+          <Label code color={colors().fileName} text={path} size={12} />
         </View>
         <Button label="Back to patch" on={p.close} />
       </View>
@@ -328,7 +328,7 @@ export function Commits(p: { s: Store; timeline: boolean; newest: boolean }) {
                   <Each of={rows()}>
                     {(f) => (
                       <View selectable style={{ backgroundColor: colors().pale, padding: 10, gap: 6 }}>
-                        <Label text={f().filename} color={colors().accent} code />
+                        <Label text={f().filename} color={colors().fileLink} code />
                         <Label text={f().patch || "No patch available"} code size={12} />
                       </View>
                     )}

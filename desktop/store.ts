@@ -23,6 +23,7 @@ import {
 import * as github from "./github"
 import { actionLabel } from "./copy"
 import { countText } from "./countText"
+import { defaultTheme, themeNames, type ThemeName } from "./colors"
 
 export function message(e: unknown) {
   return e instanceof Error ? e.message : "Something went wrong. Try again."
@@ -777,13 +778,26 @@ export function createStore(demo = false, gh = github) {
   }
   type Appearance = "system" | "light" | "dark"
   const appearance = signal<Appearance>("system")
+  const theme = signal<ThemeName>(defaultTheme)
   let appearanceChosen = false
+  let themeChosen = false
   async function restoreAppearance() {
-    const saved = await Storage.getItem("appearance").catch(() => null)
+    const [saved, savedTheme] = await Promise.all([
+      Storage.getItem("appearance").catch(() => null),
+      Storage.getItem("theme").catch(() => null),
+    ])
+    const name = themeNames.find((name) => name === savedTheme)
+    if (!themeChosen && name) theme.set(name)
     if (!appearanceChosen && (saved === "light" || saved === "dark")) {
       appearance.set(saved)
       setColorScheme(saved)
     }
+  }
+  function chooseTheme(value: ThemeName) {
+    themeChosen = true
+    theme.set(value)
+    if (!demo)
+      Storage.setItem("theme", value).catch(() => flash("Could not save theme for next time."))
   }
   function chooseAppearance(value: Appearance) {
     appearanceChosen = true
@@ -833,6 +847,8 @@ export function createStore(demo = false, gh = github) {
     editors,
     launch,
     appearance,
+    theme,
+    chooseTheme,
     restoreAppearance,
     chooseAppearance,
     file,

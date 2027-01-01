@@ -35,7 +35,7 @@ Open `build/gitwatcher.app`. This is a locally signed Apple silicon build. gitwa
 
 On both platforms, closing the window keeps syncing. Private previews, launch at login and system banners start off.
 
-gitwatcher follows your system appearance by default. Choose **Light** or **Dark** under **Settings → Appearance** to override it on this device, or choose **System** to follow it again. The choice applies to both diff views.
+By default, gitwatcher uses the [**Blume**](https://t3themes.com/themes/blume/) theme adapted from chrislaupama and follows your system appearance. Choose **Light** or **Dark** under **Settings → Appearance** to override it on this device, or choose **System** to follow it again. Under **Settings → Theme**, you can switch to **Classic** (the original green), **Iris** (indigo), **Copper** (warm orange) or **Lagoon** (cyan). Each theme works in both appearances and both diff views.
 
 In narrow windows or at larger text sizes, switch between **Folders**, **List** and **Reader** at the top of the window. Select a conversation to open it in **Reader**.
 

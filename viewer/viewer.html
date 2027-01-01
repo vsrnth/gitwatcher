@@ -95,6 +95,7 @@
       transform: rotate(45deg);
     }
     button[aria-haspopup="dialog"] span {
+      color: var(--fileName);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -237,7 +238,7 @@
       --diffs-bg-search-match-override: var(--matchSurface);
       --diffs-bg-search-match-current-override: var(--currentMatchSurface);
       --diffs-fg-search-match-override: var(--ink);
-      --diffs-fg-search-match-current-override: var(--ink);
+      --diffs-fg-search-match-current-override: var(--currentMatchInk);
     }
     .section {
       display: flex;

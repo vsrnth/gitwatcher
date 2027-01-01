@@ -444,7 +444,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                     text={(e().path || "") + (e().line ? "   L" + e().line : "")}
                     size={12}
                     code
-                    color={colors().accent}
+                    color={colors().fileLink}
                   />
                 </If>
                 <If when={e().original}>
@@ -781,6 +781,7 @@ function Changes(props: { s: Store }) {
     const selected = line() && f && validRange() ? selectedLines().at(-1) : undefined
     return {
       scheme: colorScheme(),
+      theme: s.theme(),
       files: visible().map((k) => {
         const { filename, status, additions, deletions } = files()[k]
         return { path: filename, status, additions, deletions, reviewed: checked(k) }
@@ -903,7 +904,7 @@ function Changes(props: { s: Store }) {
                   >
                     <Label text={s.file() === k() ? "›" : " "} color={colors().accent} strong />
                     <Label text={checked(k()) ? "✓" : "·"} color={colors().accent} />
-                    <Label code fill text={files()[k()]?.filename || ""} size={12} />
+                    <Label code fill color={colors().fileName} text={files()[k()]?.filename || ""} size={12} />
                     <Label text={"+" + files()[k()]?.additions} color={colors().addition} />
                     <Label text={"−" + files()[k()]?.deletions} color={colors().deletion} />
                   </View>
@@ -935,7 +936,7 @@ function Changes(props: { s: Store }) {
             else={
               <View style={{ ...row, paddingHorizontal: 14, paddingVertical: 6 }}>
                 <Button small label="‹ Files" on={() => line.set(0)} />
-                <Label code fill size={12} text={file().filename} />
+                <Label code fill size={12} color={colors().fileName} text={file().filename} />
               </View>
             }
           >
@@ -1214,7 +1215,7 @@ function Review(props: { s: Store }) {
             <Label
               code
               text={c().path + "  L" + (c().start ? c().start + "–" : "") + c().line}
-              color={colors().accent}
+              color={colors().fileLink}
             />
             <If when={editing() === k()} else={<Label text={c().body} />}>
               <Field

@@ -1,6 +1,6 @@
 import { FileTree, type GitStatusEntry } from "@pierre/trees"
-import { CodeView, processFile, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
-import { palettes } from "../desktop/colors"
+import { CodeView, processFile, registerCustomTheme, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
+import { blumeSyntax, themes } from "../desktop/colors"
 import type { ReviewPage } from "../desktop/reviewPage"
 import { countText } from "../desktop/countText"
 
@@ -9,10 +9,10 @@ declare global {
     nsh: { postMessage(data: string): void }
   }
 }
-function applyScheme(scheme: ReviewPage["scheme"]) {
+function applyScheme({ scheme, theme }: ReviewPage) {
   const root = document.documentElement.style
   root.colorScheme = scheme
-  for (const [role, value] of Object.entries(palettes[scheme])) {
+  for (const [role, value] of Object.entries(themes[theme][scheme])) {
     root.setProperty("--" + role, value)
   }
 }
@@ -118,7 +118,7 @@ function updateTree(page: ReviewPage) {
       // Trees owns both the scrolling viewport and the per-row trees-label
       // container. Use the space left after indentation, not the rail width.
       unsafeCSS: `
-        [data-item-selected="true"] { box-shadow: inset 3px 0 var(--accent); }
+        [data-item-selected="true"] { box-shadow: inset 3px 0 var(--selectionIndicator); }
         [data-file-tree-virtualized-scroll] { overscroll-behavior: contain; }
         [data-item-section="spacing"] { max-width: 30%; overflow: hidden; }
         [data-item-section="decoration"] { flex: 1 0 auto; }
@@ -182,10 +182,32 @@ function select(range: SelectedLineRange) {
     end: Math.max(range.start, range.end),
   })
 }
+// Translate Blume's syntax groups into the TextMate scopes used by the patch viewer.
+for (const type of ["light", "dark"] as const) {
+  const p = themes.Blume[type]
+  const syntax = blumeSyntax[type]
+  const name = "blume-" + type
+  registerCustomTheme(name, async () => ({
+    name,
+    type,
+    colors: { "editor.background": p.surface, "editor.foreground": p.ink },
+    tokenColors: [
+      { scope: ["comment", "punctuation"], settings: { foreground: p.muted } },
+      { scope: ["keyword", "storage", "entity.name.tag"], settings: { foreground: syntax.keyword } },
+      { scope: ["entity.name.function", "support.function", "meta.function-call variable.function"], settings: { foreground: syntax.function } },
+      { scope: ["string", "markup.inserted"], settings: { foreground: syntax.string } },
+      { scope: ["constant", "entity.name.type", "support.type"], settings: { foreground: syntax.constant } },
+      { scope: ["invalid", "markup.deleted"], settings: { foreground: syntax.invalid } },
+    ],
+  }))
+}
+
 function options() {
   return {
     diffStyle: split ? ("split" as const) : ("unified" as const),
-    theme: { light: "github-light-high-contrast", dark: "github-dark-high-contrast" },
+    theme: state?.theme === "Blume"
+      ? { light: "blume-light", dark: "blume-dark" }
+      : { light: "github-light-high-contrast", dark: "github-dark-high-contrast" },
     themeType: state?.scheme ?? ("system" as const),
     // Use the same solid row colors as Basic view, including when WebKit
     // resolves the library's light-dark() background mixes in dark mode.
@@ -258,7 +280,7 @@ el("find").onclick = () => code.openSearch({ mode: "find", scope: "all" })
 
 function render(page: ReviewPage) {
   const previous = state
-  if (page.scheme !== previous?.scheme) applyScheme(page.scheme)
+  if (page.scheme !== previous?.scheme || page.theme !== previous.theme) applyScheme(page)
   if (!previous) {
     // Install the native palette before revealing or measuring the controls.
     document.body.hidden = false
@@ -277,7 +299,7 @@ function render(page: ReviewPage) {
   }
   updateTree(page)
   state = page
-  if (!changed && previous.scheme !== page.scheme) layout(split)
+  if (!changed && (previous.scheme !== page.scheme || previous.theme !== page.theme)) layout(split)
   if (changed || JSON.stringify(page.sections) !== JSON.stringify(previous?.sections)) {
     if (changed) {
       code.closeSearch()

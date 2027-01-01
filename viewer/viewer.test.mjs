@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { webkit } from "playwright"
 import { readFile } from "node:fs/promises"
+import { blumeSyntax, defaultTheme, themes, themeNames } from "../desktop/colors.ts"
 
 const fixture = {
   files: [
@@ -38,7 +39,7 @@ async function openViewer(t, { hasTouch = false, colorScheme = "light" } = {}) {
   let revision = 0
   async function render(page) {
     await p.evaluate((message) => window.postMessage(JSON.stringify(message), "*"), {
-      page: { scheme: colorScheme, ...page },
+      page: { scheme: colorScheme, theme: defaultTheme, ...page },
       revision: ++revision,
     })
     await p.waitForFunction(
@@ -345,6 +346,25 @@ test("native appearance overrides WebKit without resetting the open review", asy
   assert.equal(await color(count), lightCount)
 })
 
+test("switching to Blume recolors open code and keeps the split layout", async (t) => {
+  const { p, render } = await openViewer(t)
+  await render({ ...fixture, theme: "Classic" })
+  await p.click("#split")
+  const keyword = p.locator('[data-diff-type="split"] [data-line="7"] span[style]').first()
+  const color = () => keyword.evaluate((node) => getComputedStyle(node).color)
+  const original = await color()
+  for (const scheme of ["light", "dark"]) {
+    await render({ ...fixture, scheme, theme: "Blume" })
+    const hex = blumeSyntax[scheme].keyword
+    const rgb = hex.slice(1).match(/../g).map((component) => parseInt(component, 16))
+    await keyword.evaluate((node, expected) => {
+      if (getComputedStyle(node).color !== expected) throw Error("Unexpected keyword color")
+    }, "rgb(" + rgb.join(", ") + ")")
+  }
+  await render({ ...fixture, theme: "Classic" })
+  assert.equal(await color(), original)
+})
+
 for (const scheme of ["light", "dark"]) {
   test("review contrast with " + scheme + " system colors", async (t) => {
     const { p, render } = await openViewer(t, { colorScheme: scheme })
@@ -367,22 +387,28 @@ for (const scheme of ["light", "dark"]) {
     const width = Number(await divider.getAttribute("aria-valuenow"))
     await divider.press("ArrowRight")
     assert.ok(Number(await divider.getAttribute("aria-valuenow")) > width)
-    await checkContrast(p.locator("#tree [data-item-git-status] span"))
     const code = p.locator("[data-line] span, [data-column-number] span")
-    await checkContrast(code)
-    await p.locator('[data-line="2"]').first().hover()
-    await checkContrast(code)
-    await render({ ...page, selection: { section: 0, side: "LEFT", start: 1, end: 2 } })
-    await p.locator('[data-line="2"][data-selected-line]').waitFor()
-    await checkContrast(code)
-    for (const layout of ["unified", "split"]) {
-      await p.click("#" + layout)
-      const active = p.locator('#layout [aria-pressed="true"]')
-      assert.equal(await active.getAttribute("id"), layout)
-      assert.equal(await active.evaluate((el) => getComputedStyle(el).textDecorationLine), "underline")
-      const type = layout === "unified" ? "single" : "split"
-      await p.locator('[data-diff-type="' + type + '"] [data-line] span[style]').first().waitFor()
+    for (const theme of themeNames) {
+      await render({ ...page, theme })
+      const accent = await p.evaluate(() => document.documentElement.style.getPropertyValue("--accent"))
+      assert.equal(accent, themes[theme][scheme].accent)
+      await checkContrast(p.locator("#tree [data-item-git-status] span"))
+      await checkContrast(p.locator("#toolbar button, .section button"))
       await checkContrast(code)
+      await p.locator('[data-line="2"]').first().hover()
+      await checkContrast(code)
+      await render({ ...page, theme, selection: { section: 0, side: "LEFT", start: 1, end: 2 } })
+      await p.locator('[data-line="2"][data-selected-line]').first().waitFor()
+      await checkContrast(code)
+      for (const layout of ["unified", "split"]) {
+        await p.click("#" + layout)
+        const active = p.locator('#layout [aria-pressed="true"]')
+        assert.equal(await active.getAttribute("id"), layout)
+        assert.equal(await active.evaluate((el) => getComputedStyle(el).textDecorationLine), "underline")
+        const type = layout === "unified" ? "single" : "split"
+        await p.locator('[data-diff-type="' + type + '"] [data-line] span[style]').first().waitFor()
+        await checkContrast(code)
+      }
     }
   })
 }
