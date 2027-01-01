@@ -8,7 +8,7 @@ LocalGit uses your existing GitHub CLI login on each machine. Run `gh auth statu
 
 ### Linux
 
-Use an x86-64 (amd64) or ARM64 desktop with [GTK 4.14+ and glibc 2.39+](https://nsh.dev/docs/installation/), such as Ubuntu 24.04 or Debian 13. The packages include the NSH runtime. The Debian installer declares GitHub CLI as a dependency.
+Use an x86-64 (amd64) or ARM64 desktop with [GTK 4.14+ and glibc 2.39+](https://nsh.dev/docs/installation/), such as Ubuntu 24.04 or Debian 13. The packages include the NSH runtime. The Debian installer includes dependencies on GitHub CLI and WebKitGTK 6.0. On other distributions, install WebKitGTK 6.0 for the file tree and highlighted diffs. LocalGit falls back to **Basic view** if WebKit is unavailable.
 
 **Debian or Ubuntu** — from the project root, install the matching package and launch it from your application menu or terminal.
 
@@ -64,7 +64,8 @@ You can also filter by `author`, `state`, `reviewer` and notification `reason`. 
 
 - **Find work.** Browse **Repositories** or use ⌘T to open a GitHub URL. Filter the current list as you type. **Go** runs GitHub searches such as `is:open involves:@me` and `is:issue is:open repo:owner/repo`. Enter `owner/repo` to watch open PRs locally. Use **Issue +** to create an issue or **New PR** for a branch already pushed to GitHub.
 - **Discuss and triage.** Preview Markdown, reply, resolve or reopen review threads, edit titles and descriptions, close or reopen items, and manage labels, assignees and milestones. Use a milestone number. PRs also support requesting and removing reviewers.
-- **Review.** In **Changes**, search patches, mark files or sections reviewed and filter by review progress. **Full file** opens source, history and blame. Inspect individual commit patches or use **Since Done** after a push to compare with your last completed review. Return to **Full PR** to comment. Choose an added or context line for the right side and a deletion for the left. Draft a multiline comment or **Suggest edit**. Edit, reposition or remove drafts under **Review**, then submit a comment, approval or change request.
+- **Browse changes.** In **Changes**, choose a file in the tree. Drag the divider to resize it or use **Files** to toggle the tree. Switch between **Unified** and **Split**, and use **Find** inside the current patch. **Files or patch text** filters across files. **Basic view** switches to the native list with keyboard-focusable lines.
+- **Review.** Mark files or sections reviewed and filter by review progress. **Full file** opens source, history and blame. Inspect individual commit patches or use **Since Done** after a push to compare with your last completed review. Return to **Full PR** to comment. Click a line to comment, or drag across line numbers on one side of a section to select a range. Draft a multiline comment or **Suggest edit**. Edit, reposition or remove drafts under **Review**, then submit a comment, approval or change request.
 - **Merge.** Inspect checks and review status, update the branch, convert to draft or mark ready. Choose a merge method, toggle auto-merge or join or leave a merge queue where available. Stack auto-merge checks each listed head before requesting GitHub auto-merge. Individual requests can succeed or fail separately.
 - **Drafts.** Unsent replies, new issue and PR forms, and unfinished inline comments stay available as you navigate until you quit or switch accounts. Reopen the same form or line to resume. Choose **Add to review** to keep an inline draft on this device across restarts. Changing the review cancels its pending confirmation.
 - **Recover.** Confirm writes before sending. GitHub permissions and repository policies determine which actions succeed. **Outbox** preserves failed and interrupted submissions. Inspect the full text and inline comments and check GitHub before retrying, especially after a timeout.
@@ -78,13 +79,17 @@ This release targets the GitHub workflows in Chonk's [inbox](https://chonk.gg/do
 - **Review accuracy.** GitHub supplies patches, source, history and blame. Large or binary diffs, older activity and some checks may be incomplete. Review tracking uses patch sections. **Since Done** requires a direct forward comparison. Rebase or force-push may require a fresh review. Search covers patches. Use **GitHub ↗** for missing details.
 - **Suggestions.** Apply one current suggestion at a time to a small UTF-8 file on a branch in the same repository. The app checks the original lines and expected head before committing. Stale suggestions require a new review.
 - **Offline access.** **Prefetch PR diffs** is opt-in. It stores up to ten snapshots, skips snapshots over 1.5 million serialized characters and prefetches up to two per sync. The app needs to identify the active GitHub account before loading saved data on a fresh launch. Turning off prefetch removes snapshots and preserves drafts and review history.
-- **Privacy.** Local data is partitioned by GitHub user ID. Linux uses `$XDG_DATA_HOME/dev.localgit.desktop/accounts` (by default `~/.local/share/dev.localgit.desktop/accounts`), created with owner-only access. macOS uses `~/Library/Application Support/dev.localgit.desktop`. It includes private titles, descriptions, feedback, drafts, pending requests and reviewed sections and any enabled snapshots in local JSON, without separate app-level encryption. It does not copy gh credentials. For removal, quit first and back up unsent work before removing the app data. No remote preview service is used by the app. The native Markdown reader formats basic HTML, including collapsible sections, without running scripts or loading remote images. The Mac build is ad hoc signed and has not been notarized.
+- **Privacy.** Local data is partitioned by GitHub user ID. Linux uses `$XDG_DATA_HOME/dev.localgit.desktop/accounts` (by default `~/.local/share/dev.localgit.desktop/accounts`), created with owner-only access. macOS uses `~/Library/Application Support/dev.localgit.desktop`. It includes private titles, descriptions, feedback, drafts, pending requests and reviewed sections and any enabled snapshots in local JSON, without separate app-level encryption. It does not copy gh credentials. For removal, quit first and back up unsent work before removing the app data. The [Trees](https://trees.software/docs) and [Diffs](https://diffs.com/docs) viewer runs in a local WebView with bundled syntax grammars and network access blocked. No remote preview service is used by the app. The native Markdown reader formats basic HTML, including collapsible sections, without running scripts or loading remote images. The Mac build is ad hoc signed and has not been notarized.
 
 ## Develop and verify
 
 Install [NSH 0.12.0](https://nsh.dev/docs/installation/) for your host OS. This workspace also has a Mac CLI in `.tools/nsh/bin`. Tests use synthetic data and stub writes. Use `nsh run` for the live client. Avoid tracing a live private session.
 
+Build the viewer from the project root using Node.js 22+ and npm before running NSH. Repeat the build after changes in `viewer/`. NSH packages the generated `desktop/review.html` asset. Installed apps do not require Node.js.
+
 ```sh
+npm ci --prefix viewer
+npm run build --prefix viewer
 cd desktop
 nsh check
 nsh test
@@ -92,10 +97,18 @@ nsh test App.test.tsx --trace
 nsh run Demo.tsx
 ```
 
+To test the bundled page in WebKit, run the following from `viewer`. The tests use synthetic patches, including a 2,000-line file. The NSH tests exercise the native review controls and fallback. The separate bridge test requires a real WebView.
+
+```sh
+npx playwright install webkit
+npm test
+```
+
 On Linux, run the GTK tests in a graphical session. For headless CI, use the following from `desktop` with Xvfb, xauth and D-Bus installed. Package on each target architecture with `dpkg-deb` available. The script creates a Debian installer and a portable archive in `build`.
 
 ```sh
 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" nsh test --target linux --headless
+dbus-run-session -- xvfb-run -a ../scripts/test-viewer.sh linux
 ../scripts/package-linux.sh ../build/linux
 ```
 
@@ -103,6 +116,7 @@ On macOS, run the following from `desktop`.
 
 ```sh
 nsh test --target macos --headless
+../scripts/test-viewer.sh macos
 nsh package --target macos --sign - --icon Icon.svg -o ../build
 codesign --verify --deep --strict ../build/LocalGit.app
 open ../build/LocalGit.app

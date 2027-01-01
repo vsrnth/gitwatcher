@@ -1,0 +1,235 @@
+import { FileTree, type GitStatusEntry } from "@pierre/trees"
+import { CodeView, processFile, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
+import type { ReviewPage } from "../desktop/reviewPage"
+
+declare global {
+  interface Window {
+    nsh: { postMessage(data: string): void }
+  }
+}
+const el = (id: string) => document.getElementById(id)!
+const narrow = matchMedia("(max-width:580px)")
+const divider = el("divider")
+function collapse(closed: boolean) {
+  document.body.classList.toggle("closed", closed)
+  el("toggle").setAttribute("aria-expanded", String(!closed))
+}
+collapse(narrow.matches)
+narrow.onchange = () => collapse(narrow.matches)
+el("toggle").onclick = () => collapse(!document.body.classList.contains("closed"))
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && narrow.matches) collapse(true)
+})
+function resize(width: number) {
+  const max = Math.max(160, innerWidth - 300)
+  const value = Math.round(Math.min(max, Math.max(160, width)))
+  document.body.style.setProperty("--rail", value + "px")
+  divider.setAttribute("aria-valuemin", "160")
+  divider.setAttribute("aria-valuemax", String(max))
+  divider.setAttribute("aria-valuenow", String(value))
+}
+resize(el("tree").offsetWidth || 220)
+window.onresize = () => {
+  if (!narrow.matches) resize(Number(divider.getAttribute("aria-valuenow")))
+}
+divider.onpointerdown = (e) => {
+  divider.setPointerCapture(e.pointerId)
+  e.preventDefault()
+}
+divider.onpointermove = (e) => {
+  if (divider.hasPointerCapture(e.pointerId)) resize(e.clientX)
+}
+divider.onkeydown = (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return
+  resize(divider.offsetLeft + (e.key === "ArrowLeft" ? -16 : 16))
+  e.preventDefault()
+}
+
+let state: ReviewPage | undefined
+let revision = 0
+function send(type: string, payload = {}) {
+  window.nsh.postMessage(JSON.stringify({ type, revision, ...payload }))
+}
+let tree: FileTree | undefined
+let updating = false
+function updateTree(page: ReviewPage) {
+  if (!tree || JSON.stringify(state?.files) !== JSON.stringify(page.files)) {
+    const files = new Map(page.files.map((f) => [f.path, f]))
+    const paths = [...files.keys()]
+    const gitStatus: GitStatusEntry[] = page.files.map(({ path, status }) => ({
+      path,
+      status:
+        status === "removed" ? "deleted" : status === "renamed" || status === "added" ? status : "modified",
+    }))
+    const expanded = tree?.getExpandedPaths()
+    const samePaths = state?.files.every((f, i) => f.path === paths[i]) && state.files.length === paths.length
+    tree?.cleanUp()
+    el("tree").replaceChildren()
+    tree = new FileTree({
+      paths,
+      gitStatus,
+      initialExpansion: "open",
+      stickyFolders: true,
+      search: false,
+      renderRowDecoration: ({ item }) => {
+        const file = files.get(item.path)
+        if (!file) return null
+        return {
+          text:
+            (file.reviewed ? "Reviewed, " : "") +
+            file.additions +
+            " additions, " +
+            file.deletions +
+            " deletions",
+          parts: [
+            { text: (file.reviewed ? "✓ " : "") + "+" + file.additions, color: "#087058" },
+            { text: " −" + file.deletions, color: "#ac4140" },
+          ],
+        }
+      },
+      onSelectionChange(paths) {
+        if (updating) return
+        const path = paths.at(-1)
+        if (!path || !files.has(path)) return
+        if (narrow.matches) collapse(true)
+        if (path !== state?.path) send("file", { path })
+      },
+    })
+    if (samePaths && expanded) tree.setExpandedPaths(expanded)
+    tree.render({ containerWrapper: el("tree") })
+    el("count").textContent = paths.length + (paths.length === 1 ? " changed file" : " changed files")
+  } else if (page.path === state?.path) return
+  if (page.path !== state?.path) {
+    for (let i = page.path.indexOf("/"); i >= 0; i = page.path.indexOf("/", i + 1)) {
+      const folder = tree.getItem(page.path.slice(0, i + 1))
+      if (folder && "expand" in folder) folder.expand()
+    }
+  }
+  tree.restoreSelection([page.path], page.path)
+  tree.scrollToPath(page.path, { offset: "nearest", focus: false })
+}
+
+let split = false
+function select(range: SelectedLineRange) {
+  if (state?.readOnly || (range.endSide && range.endSide !== range.side)) return
+  send("line", {
+    side: range.side === "deletions" ? "LEFT" : "RIGHT",
+    start: Math.min(range.start, range.end),
+    end: Math.max(range.start, range.end),
+  })
+}
+function options() {
+  return {
+    diffStyle: split ? ("split" as const) : ("unified" as const),
+    themeType: "light" as const,
+    diffIndicators: "classic" as const,
+    lineDiffType: "word" as const,
+    hunkSeparators: "simple" as const,
+    lineHoverHighlight: "both" as const,
+    enableLineSelection: !state?.readOnly,
+    layout: { paddingTop: 0, paddingBottom: 10, gap: 4 },
+    itemMetrics: { diffHeaderHeight: 32, lineHeight: 21 },
+  }
+}
+const code = new CodeView({
+  ...options(),
+  renderCustomHeader(_, { item }) {
+    if (item.type !== "diff") return
+    const section = Number(item.id)
+    const header = document.createElement("div")
+    header.className = "section"
+    const label = document.createElement("span")
+    label.textContent = item.fileDiff.hunks[0].hunkSpecs?.trim() || "Section " + (section + 1)
+    header.append(label)
+    if (!state?.readOnly) {
+      const button = document.createElement("button")
+      button.textContent = state?.sections[section]?.reviewed ? "Unmark section" : "Review section"
+      button.onclick = () => send("section", { section })
+      header.append(button)
+    }
+    return header
+  },
+  onLineClick(event) {
+    if (event.type !== "diff-line" || event.numberColumn || !window.getSelection()?.isCollapsed) return
+    select({ start: event.lineNumber, end: event.lineNumber, side: event.annotationSide })
+  },
+  onLineSelectionEnd(range) {
+    if (range) select(range)
+  },
+})
+code.setup(el("diff"))
+function layout(value: boolean) {
+  split = value
+  el("unified").setAttribute("aria-pressed", String(!split))
+  el("split").setAttribute("aria-pressed", String(split))
+  code.setOptions({ ...code.options, ...options() })
+  code.render()
+}
+el("unified").onclick = () => layout(false)
+el("split").onclick = () => layout(true)
+el("find").onclick = () => code.openSearch({ mode: "find", scope: "all" })
+
+function render(page: ReviewPage) {
+  const previous = state
+  updateTree(page)
+  state = page
+  const changed =
+    previous?.path !== page.path || previous.patch !== page.patch || previous.readOnly !== page.readOnly
+  if (changed || JSON.stringify(page.sections) !== JSON.stringify(previous?.sections)) {
+    if (changed) {
+      code.closeSearch()
+      code.reset()
+      layout(split)
+    }
+    const path = page.previous ? page.previous + " → " + page.path : page.path
+    el("path").textContent = path
+    el("path").title = path
+    // Each review section is a virtualized item. Keep original GitHub coordinates
+    // and IDs even when reviewed/unreviewed filters hide intermediate hunks.
+    const items: CodeViewDiffItem[] = []
+    const hunks = page.patch ? page.patch.split(/(?=^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/m) : []
+    if (hunks.length !== page.sections.length) throw Error("Unexpected patch")
+    for (const [section, patch] of hunks.entries()) {
+      if (!page.sections[section].visible) continue
+      const fileDiff = processFile("--- file\n+++ file\n" + (patch.endsWith("\n") ? patch : patch + "\n"), {
+        throwOnError: true,
+      })
+      if (fileDiff?.hunks.length !== 1) throw Error("Invalid section")
+      fileDiff.name = page.path
+      items.push({ id: String(section), type: "diff", fileDiff, version: revision })
+    }
+    el("empty").hidden = items.length > 0
+    el("empty").textContent = page.patch
+      ? "No matching sections"
+      : "Patch unavailable or binary. Open the file on GitHub."
+    el("find").hidden = items.length === 0
+    code.setItems(items)
+    code.render()
+  }
+  const s = page.selection
+  if (s && page.sections[s.section]?.visible) {
+    const id = String(s.section)
+    const range: SelectedLineRange = {
+      start: s.start,
+      end: s.end,
+      side: s.side === "LEFT" ? "deletions" : "additions",
+    }
+    code.setSelectedLines({ id, range }, { notify: false })
+    if (previous?.selection?.end !== s.end) code.scrollTo({ type: "range", id, range, align: "center" })
+  } else code.clearSelectedLines({ notify: false })
+}
+window.addEventListener("message", (e) => {
+  if (typeof e.data !== "string") return
+  try {
+    const message = JSON.parse(e.data)
+    updating = true
+    revision = message.revision
+    render(message.page)
+    send("rendered")
+  } catch {
+    send("failed")
+  } finally {
+    updating = false
+  }
+})
+send("ready")

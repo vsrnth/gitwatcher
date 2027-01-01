@@ -38,6 +38,7 @@ test("route a notification to Done and restore it", async () => {
 test("review a section, compose an inline review and submit", async () => {
   const app = await open("./Demo.tsx", { width: 1260, height: 800 })
   await app.press("Changes 1")
+  if (app.count("Basic view")) await app.press("Basic view")
   await app.press("Review section")
   await app.waitFor("Unmark file")
   await app.press("Unmark section")
@@ -113,6 +114,7 @@ test("group, collapse, hide and restore pending feedback", async () => {
 test("edit and move a draft before review", async () => {
   const app = await open("./Demo.tsx", { width: 1260, height: 860 })
   await app.press("Changes 1")
+  if (app.count("Basic view")) await app.press("Basic view")
   await app.press("text:+  persistDraft()")
   await app.type("id:inline", "Draft")
   await app.press("Add to review")
@@ -121,6 +123,7 @@ test("edit and move a draft before review", async () => {
   await app.type("id:edit-draft", " edited")
   await app.press("Save draft")
   await app.press("Reposition")
+  if (app.count("Basic view")) await app.press("Basic view")
   await app.press("text:-  clearDraft()")
   await app.press("Move draft")
   await app.press("Review 1")

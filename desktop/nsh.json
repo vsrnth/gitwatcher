@@ -8,6 +8,7 @@
   "capabilities": {
     "application": true,
     "windows": true,
+    "webview": { "hosts": [] },
     "notifications": true,
     "clipboard": true,
     "openUrl": { "schemes": ["https"] },
