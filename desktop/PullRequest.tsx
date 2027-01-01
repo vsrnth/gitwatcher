@@ -99,7 +99,7 @@ export function ago(time: string, now: number) {
 const plain = { ...row, gap: 5, minHeight: 26, maxWidth: "100%", cursor: "pointer", borderRadius: 5 } as const
 const hover = () => ({ backgroundColor: colors().hover })
 const outlined = () => ({ ...plain, borderWidth: 1, borderColor: colors().edge, paddingHorizontal: 8, borderRadius: 8 })
-function Hint(p: { text: string; end?: boolean }) {
+export function Hint(p: { text: string; end?: boolean }) {
   return (
     <Tooltip
       placement="bottom"

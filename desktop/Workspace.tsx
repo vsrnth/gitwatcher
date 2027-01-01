@@ -47,7 +47,8 @@ import {
   acknowledge,
 } from "./model"
 import icon from "./Icon.svg"
-import { FolderIcon, folders } from "./FolderIcon"
+import { FolderIcon } from "./FolderIcon"
+import { Sidebar } from "./Sidebar"
 
 function searchAction(value: string) {
   if (parseItemLink(value)) return "Watch and open"
@@ -514,7 +515,6 @@ export function Workspace(props: { s: Store }) {
   const s = props.s
   const scale = () => Math.max(1, fontScale())
   const compact = computed(() => windowSize().width < 1050 * scale())
-  const wideSidebar = () => compact() && windowSize().width >= 465 * scale()
   const visible = (pane: "Folders" | "List" | "Reader") => !compact() || s.pane() === pane
   const canAct = () => visible("Reader") && !s.panel()
   effect(() => {
@@ -769,124 +769,14 @@ export function Workspace(props: { s: Store }) {
         </View>
       </If>
       <View style={{ flex: 1, flexDirection: "row" }}>
-        <View
-          style={{
-            flexDirection: "column",
-            display: visible("Folders") ? "flex" : "none",
-            width: compact() ? "100%" : 202 * scale(),
-            backgroundColor: colors().secondarySurface,
-            borderEndWidth: 1,
-            borderEndColor: colors().edge,
-            padding: 12,
-            gap: 10,
-          }}
-        >
-          <View style={{ ...row, padding: 6 }}>
-            <Image src={icon} style={{ width: 34, height: 34 }} />
-            <Label fill strong size={18} text="gitwatcher" />
-            <Button small label="＋" hint="Open a PR or issue" on={launch} />
-          </View>
-          <Scroll
-            style={{ flex: 1 }}
-            contentStyle={{ gap: 3, paddingEnd: 9 }}
-            scrollbar={scrollbar("Scroll folders")}
-          >
-            <Each of={folders}>
-              {(f, k) => (
-                <View>
-                  <If when={k() === 6 || k() === 8}>
-                    <View style={{ height: 13 }} />
-                  </If>
-                  <View
-                    role="button"
-                    accessibilityState={{ selected: s.folder() === f() }}
-                    focusVisibleStyle={focusRing()}
-                    onPress={() => go(f())}
-                    hoverStyle={{ backgroundColor: colors().navigationHover }}
-                    style={{
-                      ...row,
-                      paddingHorizontal: 9,
-                      minHeight: 33,
-                      paddingVertical: 5,
-                      borderRadius: 7,
-                      cursor: "pointer",
-                      backgroundColor: f() === s.folder() ? colors().navigationSelected : "transparent",
-                    }}
-                  >
-                    <View style={{ width: 17 * scale(), alignItems: "center" }}>
-                      <FolderIcon name={f()} active={s.folder() === f()} />
-                    </View>
-                    <Label
-                      text={f()}
-                      strong={s.folder() === f()}
-                      fill
-                      color={s.folder() === f() ? colors().accent : colors().ink}
-                    />
-                    <Label
-                      color={colors().muted}
-                      size={11}
-                      text={String(
-                        all().filter((i) => belongs(s.box(), i, f(), s.now())).length || "",
-                      )}
-                    />
-                  </View>
-                </View>
-              )}
-            </Each>
-            <Each of={s.box().groups.filter((g) => !g.hidden)}>
-              {(g) => (
-                <Button
-                  label={"• " + g().name}
-                  active={s.folder() === "• " + g().name}
-                  on={() => go("• " + g().name)}
-                />
-              )}
-            </Each>
-            <If when={s.results().length}>
-              <Button
-                label="Search results"
-                active={s.folder() === "Search results"}
-                on={() => go("Search results")}
-              />
-            </If>
-          </Scroll>
-          <View
-            style={{
-              ...(wideSidebar() ? wrap : {}),
-              gap: 4,
-              borderTopWidth: 1,
-              borderTopColor: colors().edge,
-              paddingTop: 9,
-            }}
-          >
-            <Button
-              label="Repositories"
-              disabled={!s.login()}
-              active={s.panel() === "Repos"}
-              on={() => s.panel.set("Repos")}
-            />
-            <Button
-              label={"Outbox" + (s.box().jobs.length ? "   " + s.box().jobs.length : "")}
-              active={s.panel() === "Outbox"}
-              on={() => s.panel.set("Outbox")}
-            />
-            <Button
-              label="Settings"
-              active={s.panel() === "Settings"}
-              on={() => s.panel.set("Settings")}
-            />
-            <View style={{ ...row, padding: 5, flex: wideSidebar() ? 1 : undefined }}>
-              <Label
-                fill
-                text={s.login() ? "@" + s.login() : "GitHub CLI"}
-                strong
-                color={colors().muted}
-                lines={1}
-              />
-              <Button small label="Sync" on={() => s.sync(true)} />
-            </View>
-          </View>
-        </View>
+        <Sidebar
+          s={s}
+          compact={compact()}
+          visible={visible("Folders")}
+          items={all()}
+          go={go}
+          launch={launch}
+        />
         <View
           style={{
             flexDirection: "column",
