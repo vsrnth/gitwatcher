@@ -1,13 +1,10 @@
 import { fontScale, Text, View } from "nsh"
 import { Input, type ScrollbarTheme } from "nsh/base"
-export const ink = "#1a2d2a",
-  muted = "#596a67",
-  edge = "#dce4e1",
-  fieldBorder = "#788a85",
-  accent = "#087058",
-  soft = "#e0f2eb",
-  pale = "#f4f7f6",
-  danger = "#ac4140"
+import * as colors from "./colors"
+
+const { accent, danger, edge, fieldBorder, ink, muted, pale, soft } = colors
+export { accent, danger, edge, ink, muted, pale, soft }
+
 // Inset the outline so the edge of a scroll viewport cannot clip it.
 export const focusRing = { outlineColor: accent, outlineWidth: 2, outlineOffset: -2 } as const
 export const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const
@@ -20,7 +17,7 @@ export function scrollbar(label: string): ScrollbarTheme {
     vertical: {
       accessibilityLabel: label,
       style: { position: "absolute", end: 0, top: 0, bottom: 0, width: 9, padding: 2 },
-      thumbStyle: { borderRadius: 3, backgroundColor: muted },
+      thumbStyle: { borderRadius: 3, backgroundColor: colors.handle },
     },
   }
 }
@@ -77,8 +74,8 @@ export function Button(p: {
         maxWidth: "100%",
         backgroundColor: p.primary
           ? p.red
-            ? danger
-            : accent
+            ? colors.dangerFill
+            : colors.accentFill
           : p.active
             ? soft
             : p.small
@@ -91,14 +88,16 @@ export function Button(p: {
         borderBottomColor: p.kind === "tab" && p.active ? accent : "transparent",
         opacity: p.disabled ? 0.45 : 1,
       }}
-      hoverStyle={{ backgroundColor: p.primary ? (p.red ? "#882c2c" : "#045642") : "#e4ece9" }}
+      hoverStyle={{
+        backgroundColor: p.primary ? (p.red ? colors.dangerHover : colors.accentHover) : colors.hover,
+      }}
       focusVisibleStyle={
-        p.primary ? { ...focusRing, outlineColor: "#ffffff", outlineOffset: -3 } : focusRing
+        p.primary ? { ...focusRing, outlineColor: colors.onFill, outlineOffset: -3 } : focusRing
       }
     >
       <Text
         style={{
-          color: p.primary ? "#ffffff" : p.red ? danger : p.active ? accent : p.small ? muted : ink,
+          color: p.primary ? colors.onFill : p.red ? danger : p.active ? accent : p.small ? muted : ink,
           fontSize: 12,
           fontWeight: 550,
         }}
@@ -134,7 +133,7 @@ export function Field(p: {
       autoCorrect={false}
       style={{
         flex: p.fill ? 1 : undefined,
-        backgroundColor: "#ffffff",
+        backgroundColor: colors.surface,
         color: ink,
         placeholderColor: muted,
         fontSize: 13,
@@ -149,17 +148,47 @@ export function Field(p: {
     />
   )
 }
-export function Pill(p: { text: string; bad?: boolean }) {
+const pillColors = {
+  neutral: { text: muted, background: pale },
+  success: { text: colors.success, background: colors.successSurface },
+  pending: { text: colors.pending, background: colors.pendingSurface },
+  failure: { text: danger, background: colors.dangerSurface },
+}
+
+export function checkTone(state: string): keyof typeof pillColors {
+  switch (state) {
+    case "SUCCESS":
+      return "success"
+    case "FAILURE":
+    case "ERROR":
+    case "TIMED_OUT":
+    case "ACTION_REQUIRED":
+    case "STARTUP_FAILURE":
+      return "failure"
+    case "PENDING":
+    case "EXPECTED":
+    case "QUEUED":
+    case "WAITING":
+    case "REQUESTED":
+    case "IN_PROGRESS":
+      return "pending"
+    default:
+      return "neutral"
+  }
+}
+
+export function Pill(p: { text: string; tone?: keyof typeof pillColors }) {
+  const palette = () => pillColors[p.tone || "neutral"]
   return (
     <View
       style={{
-        backgroundColor: p.bad ? "#fff0ed" : soft,
+        backgroundColor: palette().background,
         borderRadius: 5,
         paddingHorizontal: 7,
         paddingVertical: 3,
       }}
     >
-      <Label text={p.text} color={p.bad ? danger : accent} strong size={11} />
+      <Label text={p.text} color={palette().text} strong size={11} />
     </View>
   )
 }

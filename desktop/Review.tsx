@@ -1,3 +1,4 @@
+import * as colors from "./colors"
 import { ReviewViewer } from "./ReviewViewer"
 import type { ReviewPage } from "./reviewPage"
 import { suggestion } from "./suggestion"
@@ -22,6 +23,7 @@ import {
   Label,
   Field,
   Pill,
+  checkTone,
   ink,
   muted,
   edge,
@@ -92,7 +94,13 @@ export function Confirm(props: { s: Store }) {
   return (
     <View
       ref={(node) => node.reveal({ vertical: "nearest", animated: false })}
-      style={{ ...pad, gap: 12, backgroundColor: "#f6faf8", borderTopColor: edge, borderTopWidth: 1 }}
+      style={{
+        ...pad,
+        gap: 12,
+        backgroundColor: colors.confirmationSurface,
+        borderTopColor: edge,
+        borderTopWidth: 1,
+      }}
     >
       <View style={row}>
         <Label strong size={15} fill text={a + " · " + job().key} />
@@ -117,14 +125,14 @@ export function Confirm(props: { s: Store }) {
             <Label text={c().path + "  L" + c().start + "–" + c().end} />
             <Label
               code
-              color={danger}
+              color={colors.deletion}
               text={c()
                 .before.map((v) => "− " + v)
                 .join("\n")}
             />
             <Label
               code
-              color={accent}
+              color={c().after ? colors.addition : danger}
               text={
                 c().after
                   ? c()
@@ -337,7 +345,7 @@ function Discussion(props: { s: Store }) {
                   <Pill text="Resolved" />
                 </If>
                 <If when={e().outdated}>
-                  <Pill text="Outdated" bad />
+                  <Pill text="Outdated" tone="failure" />
                 </If>
               </View>
               <If when={e().path}>
@@ -461,7 +469,7 @@ function Discussion(props: { s: Store }) {
             <Label grow size={11} color={muted} text={i().note ? "Draft · local only" : ""} />
             <View style={{ marginStart: "auto", maxWidth: "100%" }}>
               <Button
-                primary
+                primary={!!i().note?.trim()}
                 label="Comment"
                 disabled={!i().note?.trim()}
                 on={() => s.draft("Comment", i().note)}
@@ -796,7 +804,7 @@ function Changes(props: { s: Store }) {
                     hoverStyle={{ backgroundColor: pale }}
                     style={{
                       ...row,
-                      backgroundColor: s.file() === k() ? soft : "#ffffff",
+                      backgroundColor: s.file() === k() ? soft : colors.surface,
                       padding: 6,
                       borderRadius: 4,
                     }}
@@ -804,8 +812,8 @@ function Changes(props: { s: Store }) {
                     <Label text={s.file() === k() ? "›" : " "} color={accent} strong />
                     <Label text={checked(k()) ? "✓" : "·"} color={accent} />
                     <Label code fill text={files()[k()]?.filename || ""} size={12} />
-                    <Label text={"+" + files()[k()]?.additions} color={accent} />
-                    <Label text={"−" + files()[k()]?.deletions} color={danger} />
+                    <Label text={"+" + files()[k()]?.additions} color={colors.addition} />
+                    <Label text={"−" + files()[k()]?.deletions} color={colors.deletion} />
                   </View>
                 )}
               </Each>
@@ -850,7 +858,11 @@ function Changes(props: { s: Store }) {
                 />
               </If>
               <If when={!incremental()}>
-                <Button label={checked(s.file()) ? "Unmark file" : "Mark reviewed"} on={mark} />
+                <Button
+                  primary={!s.preview() && !checked(s.file())}
+                  label={checked(s.file()) ? "Unmark file" : "Mark reviewed"}
+                  on={mark}
+                />
               </If>
             </View>
             <If when={showThreads() && comments().length > 0}>
@@ -861,7 +873,7 @@ function Changes(props: { s: Store }) {
                       <View style={wrap}>
                         <Label strong text={"L" + e().line + "   " + e().who} />
                         <If when={e().outdated}>
-                          <Pill text="Outdated" bad />
+                          <Pill text="Outdated" tone="failure" />
                         </If>
                         <Button small label="Reply" on={() => s.draft("Reply", "", String(e().root))} />
                         <If when={e().thread}>
@@ -922,19 +934,19 @@ function Changes(props: { s: Store }) {
                   focusable={!incremental() && !!(l().next || l().old)}
                   onPress={() => selectLine(l())}
                   focusVisibleStyle={focusRing}
-                  hoverStyle={{ backgroundColor: "#dbeafa" }}
+                  hoverStyle={{ backgroundColor: colors.lineHover }}
                   style={{
                     ...row,
                     gap: 6,
                     paddingHorizontal: 8,
                     paddingVertical: 3,
                     backgroundColor: l().text.startsWith("+")
-                      ? "#e3f7eb"
+                      ? colors.addedSurface
                       : l().text.startsWith("-")
-                        ? "#ffebe9"
+                        ? colors.deletedSurface
                         : l().text.startsWith("@@")
-                          ? "#eaf2fc"
-                          : "#ffffff",
+                          ? colors.sectionSurface
+                          : colors.surface,
                   }}
                 >
                   <View style={{ width: 35 }}>
@@ -1016,7 +1028,7 @@ function Changes(props: { s: Store }) {
               <View style={row}>
                 <Button
                   label={s.moving() !== null ? "Move draft" : "Add to review"}
-                  primary
+                  primary={!s.preview()}
                   disabled={!validRange() || (!suggest() && !note().trim())}
                   on={add}
                 />
@@ -1088,6 +1100,7 @@ function Review(props: { s: Store }) {
             <View style={wrap}>
               <Button
                 small
+                primary={!s.preview() && editing() === k()}
                 label={editing() === k() ? "Save draft" : "Edit draft"}
                 disabled={!!s.sending() || (editing() !== -1 && (editing() !== k() || !body().trim()))}
                 on={() => {
@@ -1154,7 +1167,7 @@ function Review(props: { s: Store }) {
           {(a) => (
             <Button
               label={a()}
-              primary={a() === "Approve"}
+              primary={!s.preview() && editing() === -1 && a() === "Submit review"}
               disabled={
                 !!s.sending() ||
                 editing() !== -1 ||
@@ -1214,7 +1227,6 @@ function Review(props: { s: Store }) {
             }
           >
             <Button
-              primary
               label={d()?.queued ? "Leave queue" : "Join queue"}
               on={() => s.draft(d()?.queued ? "Leave queue" : "Join queue")}
             />
@@ -1379,7 +1391,7 @@ export function Reader(props: { s: Store }) {
     expanded = signal(false)
   return (
     <Scroll
-      style={{ flex: 1, backgroundColor: "#ffffff" }}
+      style={{ flex: 1, backgroundColor: colors.surface }}
       scrollbar={scrollbar("Scroll conversation")}
       testID="reader"
       onLayout={({ bounds }) => small.set(bounds.size.height < 550 || bounds.size.width < 500)}
@@ -1422,7 +1434,16 @@ export function Reader(props: { s: Store }) {
                 s.touch()
               }}
             />
-            <Button primary label={i().done ? "Restore" : "Done"} on={() => s.done(i())} />
+            <Button
+              primary={
+                !s.preview() &&
+                s.tab() !== "Changes" &&
+                s.tab() !== "Review" &&
+                !(s.tab() === "Discussion" && i().note?.trim())
+              }
+              label={i().done ? "Restore" : "Done"}
+              on={() => s.done(i())}
+            />
           </View>
           <Label text={i().title} strong size={20} />
           <If when={d()}>
@@ -1430,7 +1451,7 @@ export function Reader(props: { s: Store }) {
               <Pill text={d()?.draft ? "Draft" : d()?.state || ""} />
               <Label text={"@" + d()?.author} strong size={12} />
               <Label text={d()?.base + "  ←  " + d()?.branch} size={12} color={muted} fill code />
-              <Pill text={d()?.checks || ""} bad={d()?.checks === "FAILURE"} />
+              <Pill text={d()?.checks || ""} tone={checkTone(d()?.checks || "")} />
             </View>
           </If>
           <If when={i().seenHead && i().head !== i().seenHead}>
@@ -1499,7 +1520,7 @@ export function Reader(props: { s: Store }) {
               {(c) => (
                 <View style={{ ...row, ...rule, paddingBottom: 10 }}>
                   <Label text={c().name} fill />
-                  <Pill text={c().state} bad={c().state === "FAILURE"} />
+                  <Pill text={c().state} tone={checkTone(c().state)} />
                   <If when={c().url?.startsWith("https://github.com/")}>
                     <Button small label="Details ↗" on={() => s.open(c().url!)} />
                   </If>

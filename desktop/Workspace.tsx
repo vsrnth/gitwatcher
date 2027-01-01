@@ -1,3 +1,4 @@
+import * as colors from "./colors"
 import { Rules } from "./Rules"
 import { Repos } from "./Repos"
 import { Application } from "nsh/desktop"
@@ -251,7 +252,7 @@ function Outbox(props: { s: Store }) {
                       text={change()
                         .before.map((line) => "− " + line)
                         .join("\n")}
-                      color={danger}
+                      color={colors.deletion}
                     />
                     <Label
                       code
@@ -263,13 +264,16 @@ function Outbox(props: { s: Store }) {
                               .join("\n")
                           : "Delete selected lines"
                       }
-                      color={accent}
+                      color={change().after ? colors.addition : danger}
                     />
                   </View>
                 )}
               </If>
             </View>
-            <Label color={danger} text={j().status || "Sending…"} />
+            <Label
+              color={j().status ? danger : muted}
+              text={j().status || (s.sending() === j().uid ? "Sending…" : "Queued")}
+            />
             <View style={wrap}>
               <Button label="View on GitHub ↗" on={() => s.open(s.box().items[j().key].url)} />
               <Button
@@ -420,14 +424,14 @@ function Entry(p: { s: Store; item: Item }) {
       accessibilityState={{ selected: s.selection() === i().key }}
       focusVisibleStyle={focusRing}
       onPress={() => s.select(s.box().items[i().key])}
-      hoverStyle={{ backgroundColor: "#eff5f2" }}
+      hoverStyle={{ backgroundColor: colors.rowHover }}
       style={{
         ...rule,
         paddingHorizontal: 15,
         paddingVertical: 13,
         gap: 7,
         cursor: "pointer",
-        backgroundColor: s.selection() === i().key ? "#e8f5f0" : "#ffffff",
+        backgroundColor: s.selection() === i().key ? colors.rowSelected : colors.surface,
         borderStartWidth: 3,
         borderStartColor: s.selection() === i().key ? accent : "transparent",
       }}
@@ -700,7 +704,7 @@ export function Workspace(props: { s: Store }) {
     ),
   )
   return (
-    <View style={{ flex: 1, backgroundColor: "#fff" }}>
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <If when={compact()}>
         <View
           role="tablist"
@@ -748,7 +752,7 @@ export function Workspace(props: { s: Store }) {
             flexDirection: "column",
             display: visible("Folders") ? "flex" : "none",
             width: compact() ? "100%" : 202 * scale(),
-            backgroundColor: "#f2f6f4",
+            backgroundColor: colors.secondarySurface,
             borderEndWidth: 1,
             borderEndColor: edge,
             padding: 12,
@@ -776,7 +780,7 @@ export function Workspace(props: { s: Store }) {
                     accessibilityState={{ selected: s.folder() === f() }}
                     focusVisibleStyle={focusRing}
                     onPress={() => go(f())}
-                    hoverStyle={{ backgroundColor: "#e4eeea" }}
+                    hoverStyle={{ backgroundColor: colors.navigationHover }}
                     style={{
                       ...row,
                       paddingHorizontal: 9,
@@ -784,7 +788,7 @@ export function Workspace(props: { s: Store }) {
                       paddingVertical: 5,
                       borderRadius: 7,
                       cursor: "pointer",
-                      backgroundColor: f() === s.folder() ? "#d7ebe3" : "transparent",
+                      backgroundColor: f() === s.folder() ? colors.navigationSelected : "transparent",
                     }}
                   >
                     <View style={{ width: 17 * scale(), alignItems: "center" }}>
@@ -880,7 +884,7 @@ export function Workspace(props: { s: Store }) {
               <Label grow text={s.folder()} strong size={18} />
               <View style={{ ...wrap, maxWidth: "100%" }}>
                 <Button label="Issue +" on={() => s.panel.set("Create issue")} />
-                <Button label="New PR" primary on={() => s.panel.set("Create")} />
+                <Button label="New PR" primary={compact() && !batch()} on={() => s.panel.set("Create")} />
               </View>
             </View>
             <View style={row}>
@@ -934,7 +938,7 @@ export function Workspace(props: { s: Store }) {
                   />
                   <View style={wrap}>
                     <Button
-                      primary
+                      primary={compact() || (!s.picked() && !s.panel() && !!s.login())}
                       disabled={b().action !== "Done locally" && !!s.sending()}
                       label={batchLabel(b())}
                       on={confirmBatch}
@@ -1109,7 +1113,7 @@ export function Workspace(props: { s: Store }) {
           ...row,
           paddingHorizontal: 14,
           paddingVertical: compact() ? 4 : 7,
-          backgroundColor: "#edf3f0",
+          backgroundColor: colors.statusSurface,
           borderTopColor: edge,
           borderTopWidth: 1,
         }}

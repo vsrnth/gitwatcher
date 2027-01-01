@@ -9,11 +9,7 @@
   <title>Changed files</title>
   <style>
     :root {
-      --ink: #1a2d2a;
-      --muted: #596a67;
-      --accent: #087058;
-      --edge: #dce4e1;
-      --soft: #e0f2eb;
+      background: var(--surface);
       --rail: clamp(195px, 32vw, 300px);
       --mono: Menlo, "DejaVu Sans Mono", monospace;
       font: 13px system-ui;
@@ -38,7 +34,7 @@
     }
     nav {
       width: var(--rail);
-      background: #f8faf9;
+      background: var(--inset);
     }
     main {
       flex: 1;
@@ -140,10 +136,11 @@
     }
     @media (hover: hover) {
       button:hover {
-        background: #edf2f0;
+        background: var(--hover);
         color: var(--ink);
       }
-      #divider:hover {
+      #divider:hover,
+      #divider:hover::before {
         background: var(--accent);
       }
     }
@@ -153,6 +150,8 @@
     button[aria-pressed="true"] {
       background: var(--soft);
       color: var(--accent);
+      text-decoration: underline 2px;
+      text-underline-offset: 3px;
     }
     :focus-visible {
       outline: 2px solid var(--accent);
@@ -162,7 +161,7 @@
       display: flex;
       max-width: 100%;
       gap: 1px;
-      background: #f4f7f6;
+      background: var(--pale);
       padding: 2px;
       border-radius: 7px;
     }
@@ -174,12 +173,24 @@
       touch-action: none;
       cursor: col-resize;
     }
+    #divider::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: -2px;
+      transform: translateY(-50%);
+      width: 5px;
+      height: 36px;
+      border-radius: 3px;
+      background: var(--handle);
+    }
     #divider::after {
       content: "";
       position: absolute;
       inset: 0 -4px;
     }
-    #divider:focus-visible {
+    #divider:focus-visible,
+    #divider:focus-visible::before {
       background: var(--accent);
     }
     #tree,
@@ -193,9 +204,18 @@
       padding: 5px 0;
       --trees-font-size-override: 12px;
       --trees-accent-override: var(--accent);
-      --trees-bg-override: #f8faf9;
+      --trees-bg-override: var(--inset);
       --trees-fg-override: var(--ink);
       --trees-bg-muted-override: var(--soft);
+      --trees-selected-bg-override: var(--rowSelected);
+      --trees-status-added-override: var(--addition);
+      --trees-status-deleted-override: var(--deletion);
+      --trees-status-modified-override: var(--modification);
+      --trees-status-renamed-override: var(--rename);
+    }
+    #tree > *,
+    diffs-container {
+      color-scheme: light;
     }
     #tree > * {
       height: 100%;
@@ -205,6 +225,17 @@
       --diffs-font-family: var(--mono);
       --diffs-font-size: 12px;
       --diffs-line-height: 21px;
+      --diffs-fg-number-override: var(--muted);
+      --diffs-addition-color-override: var(--addition);
+      --diffs-deletion-color-override: var(--deletion);
+      --diffs-fg-number-addition-override: var(--addition);
+      --diffs-fg-number-deletion-override: var(--deletion);
+      --diffs-bg-addition-emphasis-override: var(--addedWord);
+      --diffs-bg-deletion-emphasis-override: var(--deletedWord);
+      --diffs-bg-search-match-override: var(--matchSurface);
+      --diffs-bg-search-match-current-override: var(--currentMatchSurface);
+      --diffs-fg-search-match-override: var(--ink);
+      --diffs-fg-search-match-current-override: var(--ink);
     }
     .section {
       display: flex;
@@ -213,7 +244,7 @@
       width: 100%;
       height: 32px;
       padding: 0 10px;
-      background: #f0f5f3;
+      background: var(--statusSurface);
       color: var(--muted);
     }
     .section button {
@@ -236,7 +267,7 @@
         width: min(320px, 93vw);
         z-index: 5;
         border-inline-end: 1px solid var(--edge);
-        box-shadow: 0 6px 14px #18362b1a;
+        box-shadow: 0 6px 14px var(--overlayShadow);
       }
       #divider {
         display: none;
@@ -250,7 +281,7 @@
       }
     }
   </style>
-  <body>
+  <body hidden>
     <nav aria-label="Changed files">
       <header id="count"></header>
       <div id="tree"></div>

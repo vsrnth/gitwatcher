@@ -19,10 +19,10 @@ const fixture = {
   ],
 }
 
-async function openViewer(t, hasTouch = false) {
+async function openViewer(t, { hasTouch = false, colorScheme = "light" } = {}) {
   const browser = await webkit.launch()
   t.after(() => browser.close())
-  const p = await browser.newPage({ hasTouch, viewport: { width: 820, height: 420 } })
+  const p = await browser.newPage({ hasTouch, colorScheme, viewport: { width: 820, height: 420 } })
   p.setDefaultTimeout(4000)
   const errors = []
   p.on("pageerror", (e) => errors.push(e.message))
@@ -85,7 +85,10 @@ test("offline WebKit review", async (t) => {
   await render(reviewed)
   await p.getByText("Unmark section", { exact: true }).nth(1).waitFor()
   assert.equal(await p.locator("file-tree-container").count(), 1)
-  await render({ ...fixture, sections: [{ visible: false, reviewed: true }, fixture.sections[1]] })
+  await render({
+    ...fixture,
+    sections: [{ visible: false, reviewed: true }, fixture.sections[1]],
+  })
   await p.getByText("Unmark section", { exact: true }).click()
   assert.deepEqual(await last(), { type: "section", revision: viewer.revision, section: 1 })
   assert.equal(await p.locator('[data-line="8"]').count(), 0)
@@ -211,7 +214,7 @@ test("the divider follows arrow keys and dragging in both directions", async (t)
 })
 
 test("touch controls release their highlights and narrow overlays are exclusive", async (t) => {
-  const { p, render, last } = await openViewer(t, true)
+  const { p, render, last } = await openViewer(t, { hasTouch: true })
   await render(fixture)
   const background = (selector) => p.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor)
   assert.equal(await p.evaluate(() => matchMedia("(hover: hover)").matches), false)
@@ -274,3 +277,82 @@ test("a narrow tree keeps reviewed markers and hides counts as a pair", async (t
   assert.deepEqual(await large.allTextContents(), ["✓", "+123456", "−789012"])
   assert.deepEqual(await parts.allTextContents(), ["✓", "+123", "−456"])
 })
+
+// Resolve WebKit's lab() and translucent backgrounds in sRGB, including the
+// changed-word highlight inside a line and the row inside the tree shadow root.
+async function checkContrast(locator) {
+  const failures = await locator.evaluateAll((nodes) => {
+    const ctx = document.createElement("canvas").getContext("2d")
+    function paint(color) {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+    }
+    function luminance() {
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (channel) => {
+        const c = channel / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const failures = []
+    let count = 0
+    for (const node of nodes) {
+      if (!node.textContent.trim() || node.childElementCount || !node.getClientRects().length) continue
+      const layers = []
+      for (let n = node; n; n = n.parentElement || n.getRootNode().host)
+        layers.push(getComputedStyle(n).backgroundColor)
+      paint("white")
+      layers.reverse().forEach(paint)
+      const bg = luminance()
+      paint(getComputedStyle(node).color)
+      const fg = luminance()
+      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+      if (ratio < 4.5) failures.push([node.textContent, ratio])
+      count++
+    }
+    if (!count) throw Error("No visible text to check")
+    return failures
+  })
+  assert.deepEqual(failures, [])
+}
+
+for (const scheme of ["light", "dark"]) {
+  test("review contrast with " + scheme + " system colors", async (t) => {
+    const { p, render } = await openViewer(t, { colorScheme: scheme })
+    const page = {
+      ...fixture,
+      files: [
+        ...fixture.files,
+        { path: "moved.ts", additions: 0, deletions: 0, status: "renamed", reviewed: false },
+      ],
+      patch: "@@ -1,2 +1,2 @@\n // comment\n-const oldVal = 132; // old\n+const newVal = 184; // new",
+      sections: [fixture.sections[0]],
+    }
+    await render(page)
+    await p.getByText("moved.ts", { exact: true }).waitFor()
+    await p.locator("[data-line] span[style]").first().waitFor()
+    const divider = p.locator("#divider")
+    const grip = await divider.evaluate((el) => getComputedStyle(el, "::before").width)
+    assert.ok(parseFloat(grip) > 1)
+    const width = Number(await divider.getAttribute("aria-valuenow"))
+    await divider.press("ArrowRight")
+    assert.ok(Number(await divider.getAttribute("aria-valuenow")) > width)
+    await checkContrast(p.locator("#tree [data-item-git-status] span"))
+    const code = p.locator("[data-line] span, [data-column-number] span")
+    await checkContrast(code)
+    await p.locator('[data-line="2"]').first().hover()
+    await checkContrast(code)
+    await render({ ...page, selection: { section: 0, side: "LEFT", start: 1, end: 2 } })
+    await p.locator('[data-line="2"][data-selected-line]').waitFor()
+    await checkContrast(code)
+    for (const layout of ["unified", "split"]) {
+      await p.click("#" + layout)
+      const active = p.locator('#layout [aria-pressed="true"]')
+      assert.equal(await active.getAttribute("id"), layout)
+      assert.equal(await active.evaluate((el) => getComputedStyle(el).textDecorationLine), "underline")
+      const type = layout === "unified" ? "single" : "split"
+      await p.locator('[data-diff-type="' + type + '"] [data-line] span[style]').first().waitFor()
+      await checkContrast(code)
+    }
+  })
+}

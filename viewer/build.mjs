@@ -6,6 +6,7 @@ import { createHash } from "node:crypto"
 // Ship all language grammars locally, including dynamic imports. No CDN or server.
 const result = await build({
   entryPoints: ["viewer.ts"],
+  tsconfig: "tsconfig.json",
   metafile: true,
   bundle: true,
   minify: true,

@@ -1,5 +1,6 @@
 import { FileTree, type GitStatusEntry } from "@pierre/trees"
 import { CodeView, processFile, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
+import * as colors from "../desktop/colors"
 import type { ReviewPage } from "../desktop/reviewPage"
 
 declare global {
@@ -7,6 +8,13 @@ declare global {
     nsh: { postMessage(data: string): void }
   }
 }
+for (const [role, value] of Object.entries(colors)) {
+  document.documentElement.style.setProperty("--" + role, value)
+}
+
+// Reveal the controls only after the palette is installed, before measuring the rail.
+document.body.hidden = false
+
 const el = (id: string) => document.getElementById(id)!
 const narrow = matchMedia("(max-width:580px)")
 const divider = el("divider")
@@ -109,6 +117,7 @@ function updateTree(page: ReviewPage) {
       // Trees owns both the scrolling viewport and the per-row trees-label
       // container. Use the space left after indentation, not the rail width.
       unsafeCSS: `
+        [data-item-selected="true"] { box-shadow: inset 3px 0 var(--accent); }
         [data-file-tree-virtualized-scroll] { overscroll-behavior: contain; }
         [data-item-section="spacing"] { max-width: 30%; overflow: hidden; }
         [data-item-section="decoration"] { flex: 1 0 auto; }
@@ -132,9 +141,9 @@ function updateTree(page: ReviewPage) {
           text: summary,
           title: summary,
           parts: [
-            ...(file.reviewed ? [{ text: "✓", color: "var(--accent)" }] : []),
-            { text: "+" + file.additions, color: "var(--accent)" },
-            { text: "−" + file.deletions, color: "#ac4140" },
+            ...(file.reviewed ? [{ text: "✓", color: colors.accent }] : []),
+            { text: "+" + file.additions, color: colors.addition },
+            { text: "−" + file.deletions, color: colors.deletion },
           ],
         }
       },
@@ -172,7 +181,20 @@ function select(range: SelectedLineRange) {
 function options() {
   return {
     diffStyle: split ? ("split" as const) : ("unified" as const),
+    theme: "github-light-high-contrast",
     themeType: "light" as const,
+    // Use the same solid row colors as Basic view, including when WebKit
+    // resolves the library's light-dark() background mixes in dark mode.
+    unsafeCSS: `
+      [data-line-type="change-addition"] { background-color: var(--addedSurface) }
+      [data-line-type="change-deletion"] { background-color: var(--deletedSurface) }
+      [data-hovered] { background-color: var(--lineHover) }
+      [data-selected-line] { background-color: var(--lineSelected) }
+      [data-column-number][data-selected-line] {
+        color: var(--ink);
+        box-shadow: inset 3px 0 var(--modification);
+      }
+    `,
     diffIndicators: "classic" as const,
     lineDiffType: "word" as const,
     hunkSeparators: "simple" as const,
