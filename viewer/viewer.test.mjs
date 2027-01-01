@@ -19,10 +19,10 @@ const fixture = {
   ],
 }
 
-test("offline WebKit review", async (t) => {
+async function openReview(t, colorScheme = "light") {
   const browser = await webkit.launch()
   t.after(() => browser.close())
-  const p = await browser.newPage({ viewport: { width: 820, height: 420 } })
+  const p = await browser.newPage({ colorScheme, viewport: { width: 820, height: 420 } })
   p.setDefaultTimeout(4000)
   const errors = []
   p.on("pageerror", (e) => errors.push(e.message))
@@ -46,14 +46,20 @@ test("offline WebKit review", async (t) => {
       revision,
     )
     assert.equal((await last()).type, "rendered")
+    return revision
   }
   const last = () => p.evaluate(() => window.events.at(-1))
-  await render(fixture)
+  return { p, render, last, errors }
+}
+
+test("offline WebKit review", async (t) => {
+  const { p, render, last, errors } = await openReview(t)
+  let revision = await render(fixture)
   await p.locator('[data-line="8"]').first().click()
   assert.deepEqual(await last(), { type: "line", revision, side: "LEFT", start: 8, end: 8 })
   await p.locator('[data-line="8"]').last().click()
   assert.deepEqual(await last(), { type: "line", revision, side: "RIGHT", start: 8, end: 8 })
-  await render({ ...fixture, selection: { section: 0, side: "RIGHT", start: 8, end: 8 } })
+  revision = await render({ ...fixture, selection: { section: 0, side: "RIGHT", start: 8, end: 8 } })
   await p.locator('[data-line="8"][data-selected-line]').waitFor()
   await p.click("#split")
   await p.locator('[data-diff-type="split"] [data-line="8"]').last().waitFor()
@@ -73,7 +79,10 @@ test("offline WebKit review", async (t) => {
   await render(reviewed)
   await p.getByText("Unmark section", { exact: true }).nth(1).waitFor()
   assert.equal(await p.locator("file-tree-container").count(), 1)
-  await render({ ...fixture, sections: [{ visible: false, reviewed: true }, fixture.sections[1]] })
+  revision = await render({
+    ...fixture,
+    sections: [{ visible: false, reviewed: true }, fixture.sections[1]],
+  })
   await p.getByText("Unmark section", { exact: true }).click()
   assert.deepEqual(await last(), { type: "section", revision, section: 1 })
   assert.equal(await p.locator('[data-line="8"]').count(), 0)
@@ -93,7 +102,7 @@ test("offline WebKit review", async (t) => {
   assert.equal((await last()).type, "rendered")
   assert.equal(await p.locator(".section button").count(), 0)
   assert.equal(await p.locator("img").count(), 0)
-  await render({
+  revision = await render({
     ...fixture,
     path: "src/store.ts",
     patch: "@@ -0,0 +1 @@\n+ok",
@@ -121,3 +130,83 @@ test("offline WebKit review", async (t) => {
   await p.locator('[data-line="2000"]').waitFor()
   assert.deepEqual(errors, [])
 })
+
+// Resolve WebKit's lab() and translucent backgrounds in sRGB, including the
+// changed-word highlight inside a line and the row inside the tree shadow root.
+async function checkContrast(locator) {
+  const failures = await locator.evaluateAll((nodes) => {
+    const ctx = document.createElement("canvas").getContext("2d")
+    function paint(color) {
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+    }
+    function luminance() {
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (channel) => {
+        const c = channel / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const failures = []
+    let count = 0
+    for (const node of nodes) {
+      if (!node.textContent.trim() || node.childElementCount || !node.getClientRects().length) continue
+      const layers = []
+      for (let n = node; n; n = n.parentElement || n.getRootNode().host)
+        layers.push(getComputedStyle(n).backgroundColor)
+      paint("white")
+      layers.reverse().forEach(paint)
+      const bg = luminance()
+      paint(getComputedStyle(node).color)
+      const fg = luminance()
+      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+      if (ratio < 4.5) failures.push([node.textContent, ratio])
+      count++
+    }
+    if (!count) throw Error("No visible text to check")
+    return failures
+  })
+  assert.deepEqual(failures, [])
+}
+
+for (const scheme of ["light", "dark"]) {
+  test("review contrast with " + scheme + " system colors", async (t) => {
+    const { p, render, errors } = await openReview(t, scheme)
+    const page = {
+      ...fixture,
+      files: [
+        ...fixture.files,
+        { path: "moved.ts", additions: 0, deletions: 0, status: "renamed", reviewed: false },
+      ],
+      patch: "@@ -1,2 +1,2 @@\n // comment\n-const oldVal = 132; // old\n+const newVal = 184; // new",
+      sections: [fixture.sections[0]],
+    }
+    await render(page)
+    await p.getByText("moved.ts", { exact: true }).waitFor()
+    await p.locator("[data-line] span[style]").first().waitFor()
+    const divider = p.locator("#divider")
+    const grip = await divider.evaluate((el) => getComputedStyle(el, "::before").width)
+    assert.ok(parseFloat(grip) > 1)
+    const width = Number(await divider.getAttribute("aria-valuenow"))
+    await divider.press("ArrowRight")
+    assert.ok(Number(await divider.getAttribute("aria-valuenow")) > width)
+    await checkContrast(p.locator("#tree [data-item-git-status] span"))
+    const code = p.locator("[data-line] span, [data-column-number] span")
+    await checkContrast(code)
+    await p.locator('[data-line="2"]').first().hover()
+    await checkContrast(code)
+    await render({ ...page, selection: { section: 0, side: "LEFT", start: 1, end: 2 } })
+    await p.locator('[data-line="2"][data-selected-line]').waitFor()
+    await checkContrast(code)
+    for (const layout of ["unified", "split"]) {
+      await p.click("#" + layout)
+      const active = p.locator('#layout [aria-pressed="true"]')
+      assert.equal(await active.getAttribute("id"), layout)
+      assert.equal(await active.evaluate((el) => getComputedStyle(el).textDecorationLine), "underline")
+      const type = layout === "unified" ? "single" : "split"
+      await p.locator('[data-diff-type="' + type + '"] [data-line] span[style]').first().waitFor()
+      await checkContrast(code)
+    }
+    assert.deepEqual(errors, [])
+  })
+}

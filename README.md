@@ -85,7 +85,7 @@ This release targets the GitHub workflows in Chonk's [inbox](https://chonk.gg/do
 
 Install [NSH 0.12.0](https://nsh.dev/docs/installation/) for your host OS. This workspace also has a Mac CLI in `.tools/nsh/bin`. Tests use synthetic data and stub writes. Use `nsh run` for the live client. Avoid tracing a live private session.
 
-Build the viewer from the project root using Node.js 22+ and npm before running NSH. Repeat the build after changes in `viewer/`. NSH packages the generated `desktop/review.html` asset. Installed apps do not require Node.js.
+Build the viewer from the project root using Node.js 22+ and npm before running NSH. Repeat the build after changes in `viewer/` or the shared palette in `desktop/colors.ts`. NSH packages the generated `desktop/review.html` asset. Installed apps do not require Node.js.
 
 ```sh
 npm ci --prefix viewer

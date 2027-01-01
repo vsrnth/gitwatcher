@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test"
 import { ensure, type Detail } from "./model"
 import { createStore } from "./store"
+import { checkTone } from "./ui"
+import { accentFill } from "./colors"
 
 const desktop = { width: 1320, height: 840 }
 
@@ -214,4 +216,31 @@ test("switching panes at 200 percent zoom preserves the editor and returns to th
   await app.press("Submit review")
   await app.press("Confirm submit review")
   await app.waitFor("Pending comments · 0")
+})
+
+test("only successful checks use the success color", () => {
+  expect(checkTone("SUCCESS")).toBe("success")
+  for (const state of ["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"])
+    expect(checkTone(state)).toBe("failure")
+  for (const state of ["PENDING", "EXPECTED", "IN_PROGRESS", "WAITING", "REQUESTED", "QUEUED"])
+    expect(checkTone(state)).toBe("pending")
+  for (const state of ["NEUTRAL", "CANCELLED", "SKIPPED", "STALE", "No checks", "Unknown", ""])
+    expect(checkTone(state)).toBe("neutral")
+})
+
+test("the active task owns the primary fill until confirmation", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  const filled = (label: string) => app.viewStyle("label:" + label)?.backgroundColor === accentFill + "ff"
+  expect(filled("New PR")).toBe(false)
+  expect(filled("Done")).toBe(true)
+  await app.type("id:comment", "Ready")
+  expect(filled("Done")).toBe(false)
+  expect(filled("Comment")).toBe(true)
+  await app.press("Review")
+  await app.type("id:summary", "Looks good")
+  expect(filled("Submit review")).toBe(true)
+  expect(filled("Approve")).toBe(false)
+  await app.press("Submit review")
+  expect(filled("Submit review")).toBe(false)
+  expect(filled("Confirm submit review")).toBe(true)
 })
