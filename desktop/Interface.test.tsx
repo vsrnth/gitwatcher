@@ -4,6 +4,31 @@ import { createStore } from "./store"
 
 const desktop = { width: 1320, height: 840 }
 
+test("discussion Markdown renders collapsible release notes and keeps the draft source", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  const text = [
+    "Updates `debug` from 1.9.2 to 1.11.2",
+    "",
+    "<details>",
+    "<summary>Release notes</summary>",
+    "<blockquote>",
+    "<h2>v1.11.2</h2>",
+    '<ul><li><a href="https://github.com/ruby/debug/releases">Other fixes</a></li></ul>',
+    '<img src="https://example.invalid/badge.png" alt="Build status">',
+    "</blockquote>",
+    "</details>",
+  ].join("\n")
+  await app.paste("id:comment", { text })
+  await app.press("Preview")
+  expect(app.count("text:v1.11.2")).toBe(0)
+  await app.press("Release notes")
+  await app.waitFor("text:v1.11.2")
+  await app.waitFor("text:Other fixes")
+  await app.waitFor("text:Build status")
+  await app.press("Write")
+  expect(app.value("id:comment")).toBe(text)
+})
+
 test("a review snapshot cannot be dispatched after its contents change", async () => {
   const s = createStore(true)
   const item = ensure(s.box(), "studio/tools", 1)

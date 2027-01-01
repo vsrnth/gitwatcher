@@ -40,7 +40,7 @@ function Markdown(p: { body: string; s: Store }) {
     <TextView
       markdown={p.body}
       selectable
-      options={{ html: false, images: false }}
+      options={{ html: true, images: false }}
       styles={{ root: { color: ink, fontSize: 13 }, paragraph: { maxWidth: 445 * fontScale() } }}
       onLinkPress={(e) => p.s.open(e.url)}
     />
