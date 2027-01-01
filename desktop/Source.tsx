@@ -2,7 +2,24 @@ import { View, Scroll, List, signal, computed } from "nsh"
 import { Buffer } from "buffer"
 import { api, graph } from "./github"
 import { type Store, message } from "./store"
-import { Button, Field, Label, muted, accent, danger, pale, rule, row, pad, wrap } from "./ui"
+import { ago, Avatar, Icon, Stats } from "./PullRequest"
+import type { PullCommit } from "./model"
+import {
+  edge,
+  focusRing,
+  scrollbar,
+  Button,
+  Field,
+  Label,
+  muted,
+  accent,
+  danger,
+  pale,
+  rule,
+  row,
+  pad,
+  wrap,
+} from "./ui"
 
 type Commit = { sha: string; title: string; url: string }
 
@@ -162,7 +179,16 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
     </View>
   )
 }
-export function Commits(p: { s: Store }) {
+type Entry = {
+  time: string
+  author?: string
+  title: string
+  body?: string
+  url?: string
+  commit?: PullCommit
+}
+
+export function Commits(p: { s: Store; timeline: boolean; newest: boolean }) {
   const s = p.s,
     rows = signal<{ filename: string; patch?: string }[]>([]),
     chosen = signal(""),
@@ -192,38 +218,131 @@ export function Commits(p: { s: Store }) {
       if (chosen() === sha) status.set(message(e))
     }
   }
+  const entries = computed(() => {
+    const d = s.detail()
+    if (!d) return []
+    const list: Entry[] = d.commits.map((commit) => ({
+      time: commit.time || "",
+      author: commit.author,
+      title: commit.title,
+      url: commit.url,
+      commit,
+    }))
+    if (!p.timeline) return list
+    if (d.createdAt) list.push({ time: d.createdAt, author: d.author, title: "Pull request opened" })
+    if (d.mergedAt) list.push({ time: d.mergedAt, title: "Pull request merged" })
+    else if (d.closedAt) list.push({ time: d.closedAt, title: "Pull request closed" })
+    for (const e of s.picked().feedback)
+      list.push({
+        time: e.time,
+        author: e.who,
+        title: e.kind + (e.path ? " · " + e.path : ""),
+        body: e.body,
+        url: e.url,
+      })
+    return list.sort((a, b) => (p.newest ? -1 : 1) * a.time.localeCompare(b.time))
+  })
   return (
-    <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 14 }}>
-      <Each of={s.detail()?.commits}>
-        {(c) => (
-          <View style={{ ...rule, paddingBottom: 10, gap: 8 }}>
-            <View style={wrap}>
-              <Button
-                active={chosen() === c().sha}
-                label={c().sha.slice(0, 8)}
-                on={() => inspect(c().sha)}
-              />
-              <View style={{ flex: 1, minWidth: 135 }}>
-                <Label text={c().title} />
-              </View>
-              <Button small label="GitHub ↗" on={() => s.open(c().url)} />
-            </View>
-            <If when={chosen() === c().sha}>
-              <If when={status()}>
-                <Label color={muted} text={status()} />
-              </If>
-              <Each of={rows()}>
-                {(f) => (
-                  <View selectable style={{ backgroundColor: pale, padding: 10, gap: 6 }}>
-                    <Label text={f().filename} color={accent} code />
-                    <Label text={f().patch || "No patch available"} code size={12} />
-                  </View>
-                )}
-              </Each>
-            </If>
+    <Scroll
+      style={{ flex: 1 }}
+      scrollbar={scrollbar("Scroll commits")}
+      contentStyle={{ ...pad, alignItems: "center" }}
+    >
+      <View style={{ width: "100%", maxWidth: 790 }}>
+        <If when={!p.timeline}>
+          <View style={{ ...row, paddingBottom: 8 }}>
+            <Button small label="‹ All files" on={() => s.switchTab("Code")} />
           </View>
-        )}
-      </Each>
+        </If>
+        <If when={s.diffReady() && !entries().length}>
+          <Label text={p.timeline ? "No activity yet." : "No commits available."} color={muted} />
+        </If>
+        <Each of={entries()}>
+          {(entry, index) => (
+            <View style={{ ...row, alignItems: "stretch", gap: 14 }}>
+              <View style={{ width: 30, alignItems: "center" }}>
+                <View style={{ height: 16, width: 1, backgroundColor: index() ? edge : "transparent" }} />
+                <If
+                  when={entry().author && (entry().commit || entry().url)}
+                  else={
+                    <View style={{ height: 28, justifyContent: "center" }}>
+                      <Icon name="branch" />
+                    </View>
+                  }
+                >
+                  <Avatar name={entry().author || ""} />
+                </If>
+                <View
+                  style={{
+                    flex: 1,
+                    width: 1,
+                    backgroundColor: index() === entries().length - 1 ? "transparent" : edge,
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 5, paddingVertical: 14 }}>
+                <View style={wrap}>
+                  <Label
+                    grow
+                    strong
+                    text={(entry().author && !entry().commit ? entry().author + "  " : "") + entry().title}
+                  />
+                  <If when={entry().commit?.additions != null && entry().commit?.deletions != null}>
+                    <View style={{ marginStart: "auto" }}>
+                      <Stats additions={entry().commit!.additions!} deletions={entry().commit!.deletions!} />
+                    </View>
+                  </If>
+                </View>
+                <If when={entry().body}>
+                  <View selectable>
+                    <Label text={entry().body || ""} />
+                  </View>
+                </If>
+                <View style={wrap}>
+                  <If when={entry().commit}>
+                    {(c) => (
+                      <View
+                        role="button"
+                        focusable
+                        accessibilityLabel={c().sha.slice(0, 8)}
+                        accessibilityState={{ expanded: chosen() === c().sha }}
+                        onPress={() => inspect(c().sha)}
+                        style={{
+                          minHeight: 24,
+                          justifyContent: "center",
+                          cursor: "pointer",
+                          borderRadius: 4,
+                        }}
+                        hoverStyle={{ backgroundColor: pale }}
+                        focusVisibleStyle={focusRing}
+                      >
+                        <Label code size={12} color={accent} text={c().sha.slice(0, 8)} />
+                      </View>
+                    )}
+                  </If>
+                  <Label color={muted} size={12} text={ago(entry().time, s.now())} />
+                  <If when={entry().url}>
+                    <Button small label="GitHub ↗" on={() => s.open(entry().url!)} />
+                  </If>
+                </View>
+                <If when={entry().commit?.sha === chosen()}>
+                  <If when={status()}>
+                    <Label color={muted} text={status()} />
+                  </If>
+                  <Each of={rows()}>
+                    {(f) => (
+                      <View selectable style={{ backgroundColor: pale, padding: 10, gap: 6 }}>
+                        <Label text={f().filename} color={accent} code />
+                        <Label text={f().patch || "No patch available"} code size={12} />
+                      </View>
+                    )}
+                  </Each>
+                </If>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
     </Scroll>
   )
 }

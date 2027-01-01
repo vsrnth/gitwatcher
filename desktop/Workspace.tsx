@@ -157,8 +157,8 @@ function Settings(props: { s: Store }) {
       />
       <Label
         text={hintsFor({
-          "mod+1": "Discussion",
-          "mod+2": "Changes",
+          "mod+1": "Summary or discussion",
+          "mod+2": "Open diff",
           "mod+3": "Review",
           "mod+4": "Manage",
         })}
@@ -749,8 +749,8 @@ export function Workspace(props: { s: Store }) {
             text={hintsFor({
               j: "Next",
               k: "Previous",
-              d: "Discussion",
-              c: "Changes",
+              d: "Summary or discussion",
+              c: "Open diff",
               "shift+l": "Later",
               "shift+d": "Done",
               "mod+t": "Open",

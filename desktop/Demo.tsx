@@ -26,7 +26,7 @@ function Demo() {
     i.reason = k === 2 ? "mention" : "author"
     i.saved = k === 2
     i.updated = iso(5 + k * 13)
-    i.state = "open"
+    i.state = k === 2 ? "merged" : "open"
     i.head = "017f252bb"
     const comment = {
       id: "reply" + k,
@@ -79,7 +79,8 @@ function Demo() {
   s.detail.set({
     auto: true,
     updateBranch: true,
-
+    createdAt: iso(42),
+    meta: { labels: ["bug"], assignees: [], milestone: null },
     title: titles[0],
     head: "017f252bb",
     id: "demo",
@@ -105,17 +106,34 @@ function Demo() {
       },
     ],
     count: 1,
-    commits: [{ sha: "017f252bb", title: "Keep in-progress drafts", url: "" }],
+    commits: [
+      {
+        sha: "017f252bb",
+        time: iso(45),
+        author: "alex",
+        additions: 1,
+        deletions: 1,
+        title: "Keep in-progress drafts",
+        url: "",
+      },
+    ],
     warning: "",
   })
   s.diffReady.set(true)
   for (const item of Object.values(s.box().items))
-    if (item.type === "PullRequest") item.cached = s.detail()!
+    if (item.type === "PullRequest") {
+      item.cached = {
+        ...s.detail()!,
+        title: item.title,
+        author: item.author!,
+        state: item.state!,
+        mergedAt: item.state === "merged" ? item.updated : undefined,
+      }
+    }
   const tools = s.box().items["studio/tools#142"]
   const detail = s.detail()!
   tools.cached = {
-    ...detail,
-    title: tools.title,
+    ...tools.cached!,
     count: 2,
     files: [
       ...detail.files,
