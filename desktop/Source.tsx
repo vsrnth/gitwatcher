@@ -121,7 +121,7 @@ export function Source(p: { s: Store; filename: string; close: () => void }) {
         }
       >
         <View style={{ ...wrap, paddingHorizontal: 14 }}>
-          <Label fill color={muted} text="No matches. Try a different search." />
+          <Label fill color={muted} text={`No matches for “${query()}”.`} />
           <Button label="Clear search" on={() => query.set("")} />
         </View>
       </If>

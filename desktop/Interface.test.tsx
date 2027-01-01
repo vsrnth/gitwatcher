@@ -1,8 +1,62 @@
 import { expect, open, test } from "nsh/test"
 import { ensure, type Detail } from "./model"
 import { createStore } from "./store"
+import * as github from "./github"
 
 const desktop = { width: 1320, height: 840 }
+
+test("an issue URL for a PR repairs the cached entry without losing local work", async () => {
+  let issueLoads = 0
+  const s = createStore(false, {
+    ...github,
+    loadIssue: async () => {
+      issueLoads++
+      return null
+    },
+    load: async (item) => {
+      expect(item.type).toBe("PullRequest")
+      return { detail: { title: "Recovered PR", head: "new" } as Detail, events: [] }
+    },
+  })
+  const item = ensure(s.box(), "studio/tools", 3, "Issue")
+  item.note = "Keep this draft"
+  item.pinned = true
+  s.selection.set(item.key)
+  await s.refresh(item)
+  expect(s.detail()?.title).toBe("Recovered PR")
+  expect(s.picked()).toMatchObject({
+    type: "PullRequest",
+    url: "https://github.com/studio/tools/pull/3",
+    note: "Keep this draft",
+    pinned: true,
+  })
+  await s.refresh(item)
+  expect(issueLoads).toBe(1)
+})
+
+test("stale Outbox requests cannot replay after new activity", async () => {
+  let attempts = 0
+  const s = createStore(false, {
+    ...github,
+    execute: async (item, job, account) => {
+      attempts++
+      return github.execute(item, job, account, async (url) => ({
+        code: 200,
+        headers: {},
+        data: url === "user" ? { id: account } : { updated_at: "new" },
+      }))
+    },
+  })
+  const i = ensure(s.box(), "studio/tools", 3)
+  i.unread = true
+  await s.submit({ action: "Done on GitHub", key: i.key, body: "", uid: "1", tid: "7", stamp: "old" })
+  const job = s.box().jobs[0]
+  expect(job.status).toContain("Discard this request, sync")
+  expect(job.staleNotification).toBe(true)
+  await s.submit(job)
+  expect(attempts).toBe(1)
+  expect(i.unread).toBe(true)
+})
 
 test("discussion Markdown renders collapsible release notes and keeps the draft source", async () => {
   const app = await open("./Demo.tsx", desktop)
@@ -59,9 +113,97 @@ test("removing a pending comment cancels its open submission", async () => {
   await app.press("Review 1")
   await app.press("Submit review")
   await app.waitFor("id:confirm")
-  await app.press("Remove")
+  await app.press("Remove draft")
   await app.waitFor("Pending comments · 0")
   expect(app.count("id:confirm")).toBe(0)
+  await app.press("Submit review")
+  await app.waitFor("id:confirm")
+  await app.press("Undo")
+  await app.waitFor("Pending comments · 1")
+  await app.waitFor("Do not publish")
+  expect(app.count("id:confirm")).toBe(0)
+})
+
+test("settings show the enabled state and hidden rules retain their preferences through undo", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Settings")
+  await app.waitFor("Show notification banners")
+  await app.waitFor("Launch at login")
+  expect(app.accessibility("Show private previews")?.pressed).toBe("false")
+  await app.press("Show private previews")
+  expect(app.accessibility("Show private previews")?.pressed).toBe("true")
+  await app.press("New comments")
+  await app.press("Add rule")
+  await app.press("Notify")
+  await app.press("Hide")
+  await app.waitFor("Banners and badge counts are off while this group is hidden.")
+  expect(app.count("label:Count")).toBe(0)
+  await app.press("Remove rule")
+  await app.waitFor("6 items")
+  await app.press("Undo")
+  await app.waitFor("0 items")
+  await app.press("Unhide")
+  expect(app.accessibility("Notify")?.pressed).toBe("false")
+  expect(app.accessibility("Count")?.pressed).toBe("true")
+})
+
+test("merge methods state the consequence before and during confirmation", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Review")
+  for (const method of ["Squash and merge", "Rebase and merge"]) {
+    await app.press(method)
+    await app.waitFor(method + " PR")
+    await app.press("Cancel")
+  }
+  await app.press("Edit PR")
+  await app.waitFor("Save PR changes")
+})
+
+test("the launcher names watching before opening a link or repository", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.keyboard.press("mod+t")
+  await app.waitFor("Open in LocalGit")
+  await app.type("id:launcher", "studio/desktop")
+  await app.waitFor("Watch repository")
+  await app.type("id:launcher", "#143")
+  await app.press("Watch and open")
+  await app.press("Manage")
+  await app.waitFor("Stop watching")
+  await app.press("Mark done locally")
+  await app.waitFor("Restore")
+})
+
+test("filtered lists, discussions and changes offer an exit", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.type("id:search", "absent")
+  await app.waitFor("No matches for “absent” in Inbox.")
+  await app.press("Clear filter")
+  await app.waitFor("6 items")
+  await app.press("Changes 1")
+  await app.press("Reviewed")
+  await app.waitFor("No reviewed files.")
+  await app.press("Clear filters")
+  await app.waitFor("Mark reviewed")
+  await app.press("Done")
+  await app.press("Discussion")
+  await app.press("New")
+  await app.waitFor("No new feedback.")
+  await app.press("Show all")
+  await app.waitFor("Description")
+})
+
+test("repository searches distinguish open issues and closed PRs, including empty searches", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Repositories")
+  await app.press("Private only")
+  await app.press("Open issues")
+  await app.waitFor("1 item")
+  await app.press("Repositories")
+  await app.press("Private only")
+  await app.press("Closed PRs")
+  await app.waitFor("No GitHub results for “is:closed repo:studio/desktop”.")
+  await app.press("Back to Inbox")
+  await app.waitFor("6 items")
 })
 
 test("plain comments and suggested edits survive switching modes and views", async () => {
@@ -104,7 +246,7 @@ test("reply drafts survive panel navigation and are scoped to the conversation",
 
 test("new issue and PR text is separate and returning requires a fresh confirmation", async () => {
   const app = await open("./Demo.tsx", desktop)
-  await app.press("Issue +")
+  await app.press("New issue")
   await app.type("id:create-title", "Draft issue")
   await app.press("Create issue")
   await app.waitFor("Confirm create issue")
@@ -112,7 +254,7 @@ test("new issue and PR text is separate and returning requires a fresh confirmat
   await app.press("New PR")
   expect(app.value("id:create-title")).toBe("")
   await app.type("id:create-title", "Draft PR")
-  await app.press("Issue +")
+  await app.press("New issue")
   expect(app.value("id:create-title")).toBe("Draft issue")
   expect(app.count("Confirm create issue")).toBe(0)
   await app.press("New PR")
@@ -212,6 +354,6 @@ test("switching panes at 200 percent zoom preserves the editor and returns to th
   await app.press("Review 1")
   await app.waitFor("Review at double scale")
   await app.press("Submit review")
-  await app.press("Confirm submit review")
+  await app.press("Post review")
   await app.waitFor("Pending comments · 0")
 })

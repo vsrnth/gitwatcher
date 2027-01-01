@@ -8,6 +8,8 @@ export function reviewAction(message: unknown, revision: number, page: ReviewPag
   if (type === "file" && typeof path === "string" && page.files.some((f) => f.path === path))
     return { type: "file" as const, path }
   if (page.readOnly) return
+  if (type === "clearFilters" && page.sections.length && page.sections.every((s) => !s.visible))
+    return { type: "clearFilters" as const }
   if (
     type === "section" &&
     typeof section === "number" &&

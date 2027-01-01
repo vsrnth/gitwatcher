@@ -14,6 +14,20 @@ import {
   type Job,
 } from "./model"
 import { parseResponse, request, execute } from "./github"
+import { countText } from "./countText"
+import { confirmLabel } from "./copy"
+
+test("count messages handle zero, one and many", () => {
+  const results = (n: number) => countText(n, "{count} result found", "{count} results found")
+  expect([0, 1, 2].map(results)).toEqual(["0 results found", "1 result found", "2 results found"])
+})
+
+test("confirmation labels distinguish replacing and clearing metadata", () => {
+  expect(confirmLabel("Labels", "bug")).toBe("Update labels")
+  expect(confirmLabel("Labels", "  ")).toBe("Clear labels")
+  expect(confirmLabel("Assignees", "")).toBe("Clear assignees")
+  expect(confirmLabel("Milestone", "")).toBe("Clear milestone")
+})
 const t = Date.now(),
   first = {
     id: "001",

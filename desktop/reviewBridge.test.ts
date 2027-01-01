@@ -13,6 +13,14 @@ const page: ReviewPage = {
   readOnly: false,
 }
 const selection = { type: "line", revision: 5, side: "RIGHT", start: 7, end: 8 }
+test("only an empty filtered patch can clear the current review filters", () => {
+  const message = { type: "clearFilters", revision: 5 }
+  const hidden = { ...page, sections: page.sections.map((s) => ({ ...s, visible: false })) }
+  expect(reviewAction(message, 5, hidden)).toEqual({ type: "clearFilters" })
+  expect(reviewAction(message, 6, hidden)).toBe(undefined)
+  expect(reviewAction(message, 5, page)).toBe(undefined)
+  expect(reviewAction(message, 5, { ...hidden, readOnly: true })).toBe(undefined)
+})
 test("review clicks use original coordinates and distinguish both sides of a replacement", () => {
   expect(reviewAction(selection, 5, page)).toMatchObject({ start: 7, side: "RIGHT", last: { text: "+new" } })
   expect(reviewAction({ ...selection, side: "LEFT" }, 5, page)).toMatchObject({

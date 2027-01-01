@@ -2,6 +2,7 @@ import { computed, signal, View } from "nsh"
 import { Button, Field, Label, danger, muted, wrap, rule } from "./ui"
 import type { Store } from "./store"
 import type { Group } from "./model"
+import { countText } from "./countText"
 
 export function Rules(props: { s: Store }) {
   const s = props.s,
@@ -11,6 +12,16 @@ export function Rules(props: { s: Store }) {
     editing = signal(-1),
     attempted = signal(false),
     removing = signal(false)
+  const removed = signal<{ rule: Group; index: number }[]>([])
+  function undoRemove() {
+    const last = removed().at(-1)
+    if (!last || editing() >= 0) return
+    if (b().groups.some((g) => g.name === last.rule.name))
+      return s.flash("Rename the existing group before restoring this rule.")
+    b().groups.splice(last.index, 0, last.rule)
+    removed.set(removed().slice(0, -1))
+    s.touch()
+  }
   const nameError = computed(() =>
     attempted() && b().groups.some((g, k) => k !== editing() && g.name === name().trim())
       ? "Choose a unique group name."
@@ -136,6 +147,14 @@ export function Rules(props: { s: Store }) {
         change={pattern.set}
         placeholder="org:studio type:pr"
       />
+      <If when={removed().at(-1)}>
+        {(last) => (
+          <View style={wrap} ref={(node) => node.reveal({ vertical: "nearest", animated: false })}>
+            <Label text={`Rule removed · ${last().rule.name}`} />
+            <Button label="Undo" disabled={editing() >= 0} on={undoRemove} />
+          </View>
+        )}
+      </If>
       <Each of={b().groups}>
         {(g, k) => (
           <View style={{ ...rule, paddingBottom: 12, gap: 6 }}>
@@ -163,10 +182,12 @@ export function Rules(props: { s: Store }) {
               <Button
                 small
                 red
-                label="Remove"
+                label="Remove rule"
+                disabled={editing() >= 0}
                 on={() => {
-                  b().groups.splice(k(), 1)
-                  clear()
+                  const index = k()
+                  const [rule] = b().groups.splice(index, 1)
+                  removed.set([...removed(), { rule, index }])
                   s.touch()
                 }}
               />
@@ -174,18 +195,13 @@ export function Rules(props: { s: Store }) {
             <Label text={g().pattern} code color={muted} size={12} />
             <View style={wrap}>
               <Button label={g().hidden ? "Unhide" : "Hide"} on={() => toggle(g(), "hidden")} />
-              <Button
-                label={g().notify === false ? "Notify off" : "Notify on"}
-                disabled={g().hidden}
-                active={g().notify !== false && !g().hidden}
-                on={() => toggle(g(), "notify")}
-              />
-              <Button
-                label={g().count === false ? "Count off" : "Count on"}
-                disabled={g().hidden}
-                active={g().count !== false && !g().hidden}
-                on={() => toggle(g(), "count")}
-              />
+              <If when={g().hidden}>
+                <Label color={muted} text="Banners and badge counts are off while this group is hidden." />
+              </If>
+              <If when={!g().hidden}>
+                <Button label="Notify" active={g().notify !== false} on={() => toggle(g(), "notify")} />
+                <Button label="Count" active={g().count !== false} on={() => toggle(g(), "count")} />
+              </If>
             </View>
           </View>
         )}
@@ -226,9 +242,7 @@ export function Rules(props: { s: Store }) {
             label={
               !snapshotCount()
                 ? "Turn off prefetching"
-                : snapshotCount() === 1
-                  ? "Remove 1 snapshot"
-                  : "Remove " + snapshotCount() + " snapshots"
+                : countText(snapshotCount(), "Remove {count} snapshot", "Remove {count} snapshots")
             }
             on={() => change("cacheDiffs")}
           />
