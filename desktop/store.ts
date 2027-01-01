@@ -1,4 +1,4 @@
-import { signal, Notifications, openUrl } from "nsh"
+import { signal, Notifications, openUrl, setColorScheme, Storage } from "nsh"
 import { Application } from "nsh/desktop"
 import process from "process"
 import { readFile, writeFile, exists, rename, mkdir } from "fs/promises"
@@ -775,6 +775,23 @@ export function createStore(demo = false, gh = github) {
       flash("Test notification failed. Check desktop notification settings and try again.")
     }
   }
+  type Appearance = "system" | "light" | "dark"
+  const appearance = signal<Appearance>("system")
+  let appearanceChosen = false
+  async function restoreAppearance() {
+    const saved = await Storage.getItem("appearance").catch(() => null)
+    if (!appearanceChosen && (saved === "light" || saved === "dark")) {
+      appearance.set(saved)
+      setColorScheme(saved)
+    }
+  }
+  function chooseAppearance(value: Appearance) {
+    appearanceChosen = true
+    appearance.set(value)
+    setColorScheme(value)
+    if (!demo)
+      Storage.setItem("appearance", value).catch(() => flash("Could not save appearance for next time."))
+  }
   async function startup() {
     try {
       await Application.setLaunchAtLogin(!launch())
@@ -815,6 +832,9 @@ export function createStore(demo = false, gh = github) {
     pane,
     editors,
     launch,
+    appearance,
+    restoreAppearance,
+    chooseAppearance,
     file,
     diffReady,
     sending,

@@ -1,53 +1,96 @@
-// The native shell and the bundled review page share one light palette.
-const green = "#087058"
-const red = "#ac4140"
-const white = "#ffffff"
-const gray = "#596a67"
-const mint = "#e3f7eb"
+// Shared by the native UI and the bundled review page.
+const light = {
+  ink: "#1a2d2a",
+  muted: "#596a67",
+  surface: "#ffffff",
+  pale: "#f4f7f6",
+  inset: "#f8faf9",
+  secondarySurface: "#f2f6f4",
+  statusSurface: "#edf3f0",
+  confirmationSurface: "#f6faf8",
+  edge: "#dce4e1",
+  fieldBorder: "#788a85",
+  handle: "#596a67",
+  overlayShadow: "#18362b1a",
+  accent: "#087058",
+  accentFill: "#087058",
+  accentHover: "#045642",
+  onFill: "#ffffff",
+  soft: "#e0f2eb",
+  hover: "#e4ece9",
+  rowHover: "#eff5f2",
+  rowSelected: "#e8f5f0",
+  navigationHover: "#e4eeea",
+  navigationSelected: "#d7ebe3",
+  danger: "#ac4140",
+  dangerFill: "#ac4140",
+  dangerHover: "#882c2c",
+  dangerSurface: "#fff0ed",
+  success: "#17632e",
+  successSurface: "#e3f7eb",
+  pending: "#744b08",
+  pendingSurface: "#fff3d6",
+  addition: "#075f43",
+  deletion: "#963430",
+  modification: "#19567e",
+  rename: "#714b06",
+  addedSurface: "#e3f7eb",
+  deletedSurface: "#ffebe9",
+  addedWord: "#ccefdc",
+  deletedWord: "#ffdbd6",
+  sectionSurface: "#eaf2fc",
+  lineHover: "#dbeafa",
+  lineSelected: "#d7e9fb",
+  matchSurface: "#ffedaa",
+  currentMatchSurface: "#cfe5ff",
+  merged: "#6841ab",
+}
 
-export const ink = "#1a2d2a"
-export const muted = gray
-export const surface = white
-export const pale = "#f4f7f6"
-export const inset = "#f8faf9"
-export const secondarySurface = "#f2f6f4"
-export const statusSurface = "#edf3f0"
-export const confirmationSurface = "#f6faf8"
-export const edge = "#dce4e1"
-export const fieldBorder = "#788a85"
-export const handle = gray
-export const overlayShadow = "#18362b1a"
+const dark: typeof light = {
+  ink: "#e6eeeb",
+  muted: "#a9bcb6",
+  surface: "#121a19",
+  pale: "#202d2b",
+  inset: "#151f1e",
+  secondarySurface: "#192422",
+  statusSurface: "#1c2927",
+  confirmationSurface: "#182522",
+  edge: "#344440",
+  fieldBorder: "#748b84",
+  handle: "#89a39b",
+  overlayShadow: "#00000066",
+  accent: "#74dfbc",
+  accentFill: "#65d6b0",
+  accentHover: "#8ce6c9",
+  onFill: "#10221e",
+  soft: "#1c3c34",
+  hover: "#2a3d39",
+  rowHover: "#1b2b27",
+  rowSelected: "#18372f",
+  navigationHover: "#233632",
+  navigationSelected: "#21463c",
+  danger: "#ff9995",
+  dangerFill: "#ff9591",
+  dangerHover: "#ffb1ad",
+  dangerSurface: "#402527",
+  success: "#87e5a9",
+  successSurface: "#19382b",
+  pending: "#f4cb7d",
+  pendingSurface: "#3a301b",
+  addition: "#85e6b0",
+  deletion: "#ff9c9a",
+  modification: "#9ecfff",
+  rename: "#f4cb7d",
+  addedSurface: "#0d241b",
+  deletedSurface: "#2c161c",
+  addedWord: "#0b3525",
+  deletedWord: "#4d1c28",
+  sectionSurface: "#1d3145",
+  lineHover: "#1a2b38",
+  lineSelected: "#132f48",
+  matchSurface: "#654b16",
+  currentMatchSurface: "#24527e",
+  merged: "#cfafff",
+}
 
-export const accent = green
-export const accentFill = green
-export const accentHover = "#045642"
-export const onFill = white
-export const soft = "#e0f2eb"
-export const hover = "#e4ece9"
-export const rowHover = "#eff5f2"
-export const rowSelected = "#e8f5f0"
-export const navigationHover = "#e4eeea"
-export const navigationSelected = "#d7ebe3"
-export const danger = red
-export const dangerFill = red
-export const dangerHover = "#882c2c"
-export const dangerSurface = "#fff0ed"
-export const success = "#17632e"
-export const successSurface = mint
-export const pending = "#744b08"
-export const pendingSurface = "#fff3d6"
-
-export const addition = "#075f43"
-export const deletion = "#963430"
-export const modification = "#19567e"
-export const rename = "#714b06"
-export const addedSurface = mint
-export const deletedSurface = "#ffebe9"
-export const addedWord = "#ccefdc"
-export const deletedWord = "#ffdbd6"
-export const sectionSurface = "#eaf2fc"
-export const lineHover = "#dbeafa"
-export const lineSelected = "#d7e9fb"
-export const matchSurface = "#ffedaa"
-export const currentMatchSurface = "#cfe5ff"
-export const merged = "#6841ab"
+export const palettes = { light, dark }

@@ -38,7 +38,7 @@ async function openViewer(t, { hasTouch = false, colorScheme = "light" } = {}) {
   let revision = 0
   async function render(page) {
     await p.evaluate((message) => window.postMessage(JSON.stringify(message), "*"), {
-      page,
+      page: { scheme: colorScheme, ...page },
       revision: ++revision,
     })
     await p.waitForFunction(
@@ -321,6 +321,30 @@ async function checkContrast(locator) {
   assert.deepEqual(failures, [])
 }
 
+test("native appearance overrides WebKit without resetting the open review", async (t) => {
+  const { p, render } = await openViewer(t, { colorScheme: "light" })
+  const page = { ...fixture, selection: { section: 0, side: "RIGHT", start: 8, end: 8 } }
+  await render(page)
+  await p.click("#split")
+  await p.click("#find")
+  const search = p.locator("input").first()
+  await search.fill("save")
+  const token = p.locator('[data-diff-type="split"] [data-line="7"] span[style]').first()
+  const color = (node) => node.evaluate((el) => getComputedStyle(el).color)
+  const lightToken = await color(token)
+  const count = p.locator("#tree").getByText("+2", { exact: true })
+  const lightCount = await color(count)
+  await render({ ...page, scheme: "dark" })
+  await p.locator('[data-line="8"][data-selected-line]').first().waitFor()
+  assert.equal(await search.inputValue(), "save")
+  assert.notEqual(await color(token), lightToken)
+  assert.notEqual(await color(count), lightCount)
+  await checkContrast(p.locator("[data-line] span, [data-column-number] span"))
+  await render({ ...page, scheme: "light" })
+  assert.equal(await color(token), lightToken)
+  assert.equal(await color(count), lightCount)
+})
+
 for (const scheme of ["light", "dark"]) {
   test("review contrast with " + scheme + " system colors", async (t) => {
     const { p, render } = await openViewer(t, { colorScheme: scheme })
@@ -335,6 +359,7 @@ for (const scheme of ["light", "dark"]) {
     }
     await render(page)
     await p.getByText("moved.ts", { exact: true }).waitFor()
+    assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme), scheme)
     await p.locator("[data-line] span[style]").first().waitFor()
     const divider = p.locator("#divider")
     const grip = await divider.evaluate((el) => getComputedStyle(el, "::before").width)

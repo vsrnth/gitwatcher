@@ -3,6 +3,7 @@ import { reviewAction } from "./reviewBridge"
 import type { ReviewPage } from "./reviewPage"
 
 const page: ReviewPage = {
+  scheme: "light",
   path: "src/main.ts",
   files: [{ path: "src/main.ts", status: "modified", additions: 2, deletions: 1, reviewed: false }],
   patch: "@@ -7,2 +7,2 @@\n keep\n-old\n+new\n@@ -20 +20,2 @@\n tail\n+more",

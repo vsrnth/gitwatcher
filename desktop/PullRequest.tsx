@@ -13,22 +13,16 @@ import {
   computed,
 } from "nsh"
 import { Tooltip } from "nsh/base"
-import * as colors from "./colors"
 import {
+  colors,
   Button,
   Label,
   Pill,
-  accent,
   checkTone,
-  edge,
   focusRing,
-  ink,
-  muted,
   pad,
-  pale,
   row,
   rule,
-  soft,
   wrap,
 } from "./ui"
 import { age, fileToken, hunkKeys, type FileChange, type Item } from "./model"
@@ -62,7 +56,7 @@ export function Icon(p: { name: keyof typeof paths; color?: string }) {
         ctx.lineWidth = 1.35
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
-        ctx.strokeStyle = p.color || muted
+        ctx.strokeStyle = p.color || colors().muted
         ctx.stroke(new Path2D(paths[p.name]))
       }}
     />
@@ -78,12 +72,12 @@ export function Avatar(p: { name: string; small?: boolean }) {
         height: size(),
         borderRadius: size() / 2,
         flexShrink: 0,
-        backgroundColor: soft,
+        backgroundColor: colors().soft,
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      <Label text={p.name.slice(0, p.small ? 1 : 2).toUpperCase()} size={11} strong color={accent} />
+      <Label text={p.name.slice(0, p.small ? 1 : 2).toUpperCase()} size={11} strong color={colors().accent} />
     </View>
   )
 }
@@ -91,8 +85,8 @@ export function Avatar(p: { name: string; small?: boolean }) {
 export function Stats(p: { additions: number; deletions: number }) {
   return (
     <View style={{ ...row, gap: 5 }}>
-      <Label code size={12} color={colors.addition} text={"+" + p.additions} />
-      <Label code size={12} color={colors.deletion} text={"−" + p.deletions} />
+      <Label code size={12} color={colors().addition} text={"+" + p.additions} />
+      <Label code size={12} color={colors().deletion} text={"−" + p.deletions} />
     </View>
   )
 }
@@ -103,16 +97,16 @@ export function ago(time: string, now: number) {
 }
 
 const plain = { ...row, gap: 5, minHeight: 26, maxWidth: "100%", cursor: "pointer", borderRadius: 5 } as const
-const hover = { backgroundColor: colors.hover }
-const outlined = { ...plain, borderWidth: 1, borderColor: edge, paddingHorizontal: 8, borderRadius: 8 }
+const hover = () => ({ backgroundColor: colors().hover })
+const outlined = () => ({ ...plain, borderWidth: 1, borderColor: colors().edge, paddingHorizontal: 8, borderRadius: 8 })
 function Hint(p: { text: string; end?: boolean }) {
   return (
     <Tooltip
       placement="bottom"
       align={p.end ? "end" : "center"}
-      style={{ backgroundColor: ink, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 }}
+      style={{ backgroundColor: colors().ink, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 }}
     >
-      <Label text={p.text} color={colors.onFill} />
+      <Label text={p.text} color={colors().onFill} />
     </Tooltip>
   )
 }
@@ -125,11 +119,11 @@ export function Disclosure(p: { label: string; open: boolean; toggle: () => void
       accessibilityLabel={p.label}
       accessibilityState={{ expanded: p.open }}
       style={{ ...plain, alignSelf: "flex-start" }}
-      hoverStyle={hover}
-      focusVisibleStyle={focusRing}
+      hoverStyle={hover()}
+      focusVisibleStyle={focusRing()}
       onPress={p.toggle}
     >
-      <Label text={p.label} strong color={muted} />
+      <Label text={p.label} strong color={colors().muted} />
       <Icon name={p.open ? "down" : "right"} />
     </View>
   )
@@ -144,11 +138,11 @@ export function Sort(p: { newest: boolean; toggle: () => void }) {
       accessibilityLabel={label()}
       onPress={p.toggle}
       style={plain}
-      hoverStyle={hover}
-      focusVisibleStyle={focusRing}
+      hoverStyle={hover()}
+      focusVisibleStyle={focusRing()}
     >
       <Icon name="sort" />
-      <Label text={label()} color={muted} size={12} />
+      <Label text={label()} color={colors().muted} size={12} />
     </View>
   )
 }
@@ -177,12 +171,12 @@ export function PullHeader(p: {
   const reviewVisible = () => state() === "Open" || state() === "Draft" || !!i().drafts.length || !details()
   const stateColor = () =>
     state() === "Merged"
-      ? colors.merged
+      ? colors().merged
       : state() === "Open"
-        ? colors.success
+        ? colors().success
         : state() === "Closed"
-          ? colors.danger
-          : muted
+          ? colors().danger
+          : colors().muted
   const totals = computed(() => {
     const detail = d()
     if (!detail) return null
@@ -231,11 +225,11 @@ export function PullHeader(p: {
   }
   return (
     <View>
-      <View style={{ ...rule, paddingHorizontal: 18, paddingVertical: details() ? 12 : 6, gap: 8 }}>
+      <View style={{ ...rule(), paddingHorizontal: 18, paddingVertical: details() ? 12 : 6, gap: 8 }}>
         <View style={wrap}>
           <If when={details()} else={<Label fill strong lines={1} text={i().title} />}>
             <View style={{ ...wrap, gap: 4, maxWidth: "100%" }}>
-              <Label color={muted} text={i().repo} grow />
+              <Label color={colors().muted} text={i().repo} grow />
               <View
                 role="link"
                 focusable
@@ -243,8 +237,8 @@ export function PullHeader(p: {
                 tooltip={<Hint text="Open on GitHub" />}
                 onPress={() => s.open(i().url)}
                 style={plain}
-                hoverStyle={hover}
-                focusVisibleStyle={focusRing}
+                hoverStyle={hover()}
+                focusVisibleStyle={focusRing()}
               >
                 <Text
                   style={{ fontSize: 13, fontWeight: 600, color: stateColor() }}
@@ -270,15 +264,15 @@ export function PullHeader(p: {
                 focusable
                 accessibilityLabel={"Show comments (" + i().feedback.length + ")"}
                 style={{ ...plain, paddingHorizontal: 4 }}
-                hoverStyle={hover}
-                focusVisibleStyle={focusRing}
+                hoverStyle={hover()}
+                focusVisibleStyle={focusRing()}
                 onPress={() => reveal(p.showComments)}
               >
                 <Icon name="comment" />
                 <Label text={String(i().feedback.length)} />
               </View>
               <If when={state()}>
-                <View style={{ ...outlined, cursor: "default" }}>
+                <View style={{ ...outlined(), cursor: "default" }}>
                   <Icon name={state() === "Merged" ? "merged" : "branch"} color={stateColor()} />
                   <Label text={state()} color={stateColor()} strong />
                 </View>
@@ -292,9 +286,9 @@ export function PullHeader(p: {
                   more.set(false)
                   checkout.set(!checkout())
                 }}
-                style={outlined}
-                hoverStyle={hover}
-                focusVisibleStyle={focusRing}
+                style={outlined()}
+                hoverStyle={hover()}
+                focusVisibleStyle={focusRing()}
               >
                 <Icon name="branch" />
                 <Label text="Check out" />
@@ -329,17 +323,17 @@ export function PullHeader(p: {
                 checkout.set(false)
                 more.set(!more())
               }}
-              style={{ ...plain, paddingHorizontal: 5, backgroundColor: more() ? soft : undefined }}
-              hoverStyle={hover}
-              focusVisibleStyle={focusRing}
+              style={{ ...plain, paddingHorizontal: 5, backgroundColor: more() ? colors().soft : undefined }}
+              hoverStyle={hover()}
+              focusVisibleStyle={focusRing()}
               tooltip={<Hint text="More actions" end />}
             >
-              <Label text="•••" color={muted} size={12} />
+              <Label text="•••" color={colors().muted} size={12} />
             </View>
           </View>
         </View>
         <If when={more()}>
-          <View style={{ ...wrap, backgroundColor: pale, borderRadius: 8, padding: 4 }}>
+          <View style={{ ...wrap, backgroundColor: colors().pale, borderRadius: 8, padding: 4 }}>
             <Button small label="Manage" on={() => go("Manage")} />
             <If when={d() && !reviewVisible()}>
               <Button small label="Review" on={() => go("Review")} />
@@ -373,7 +367,7 @@ export function PullHeader(p: {
           </View>
         </If>
         <If when={checkout() && details()}>
-          <View style={{ ...wrap, padding: 6, borderRadius: 8, backgroundColor: pale }}>
+          <View style={{ ...wrap, padding: 6, borderRadius: 8, backgroundColor: colors().pale }}>
             <Button label="Copy checkout command" on={() => copy(command())} />
             <Button label="Copy with repository" on={() => copy(command() + " --repo " + i().repo)} />
           </View>
@@ -386,10 +380,10 @@ export function PullHeader(p: {
               <Label text={author()} strong />
             </If>
             <If when={d()?.updatedAt || i().updated}>
-              <Label text={"·  updated " + ago(d()?.updatedAt || i().updated, s.now())} color={muted} />
+              <Label text={"·  updated " + ago(d()?.updatedAt || i().updated, s.now())} color={colors().muted} />
             </If>
             <View selectable style={{ marginStart: "auto", maxWidth: "100%" }}>
-              <Label code color={muted} text={command()} size={12} />
+              <Label code color={colors().muted} text={command()} size={12} />
             </View>
           </View>
           <If when={d()}>
@@ -397,7 +391,7 @@ export function PullHeader(p: {
               <Label
                 grow
                 code
-                color={muted}
+                color={colors().muted}
                 text={d()?.base + "  ←  " + (d()?.localBranch || d()?.branch)}
                 size={12}
               />
@@ -406,13 +400,13 @@ export function PullHeader(p: {
                 focusable
                 accessibilityLabel="Show changed files"
                 onPress={() => go("Code")}
-                hoverStyle={hover}
-                focusVisibleStyle={focusRing}
+                hoverStyle={hover()}
+                focusVisibleStyle={focusRing()}
                 style={{ ...plain, marginStart: "auto", flexWrap: "wrap" }}
               >
                 <Icon name="file" />
                 <Label
-                  color={muted}
+                  color={colors().muted}
                   size={12}
                   text={countText(d()?.count || 0, "{count} file", "{count} files")}
                 />
@@ -423,15 +417,15 @@ export function PullHeader(p: {
             </View>
           </If>
           <If when={i().seenHead && i().head !== i().seenHead}>
-            <Label color={accent} text="New commits since you marked this done" />
+            <Label color={colors().accent} text="New commits since you marked this done" />
           </If>
         </If>
       </View>
-      <View style={{ ...wrap, ...rule, paddingHorizontal: 16, paddingVertical: 8 }}>
+      <View style={{ ...wrap, ...rule(), paddingHorizontal: 16, paddingVertical: 8 }}>
         <View
           role="tablist"
           accessibilityLabel="Pull request"
-          style={{ ...wrap, gap: 2, maxWidth: "100%", backgroundColor: pale, padding: 3, borderRadius: 9 }}
+          style={{ ...wrap, gap: 2, maxWidth: "100%", backgroundColor: colors().pale, padding: 3, borderRadius: 9 }}
         >
           <Each of={["Summary", "Timeline", "Code", "Artifacts"]}>
             {(t) => (
@@ -445,16 +439,16 @@ export function PullHeader(p: {
                   paddingHorizontal: p.compact ? 6 : 10,
                   paddingVertical: 4,
                   borderRadius: 6,
-                  backgroundColor: current() === t() ? colors.surface : "transparent",
+                  backgroundColor: current() === t() ? colors().surface : "transparent",
                 }}
-                focusVisibleStyle={focusRing}
-                hoverStyle={hover}
+                focusVisibleStyle={focusRing()}
+                hoverStyle={hover()}
                 onPress={() => go(t() === "Summary" ? "Discussion" : t())}
               >
                 <Label
                   text={t()}
                   strong
-                  color={current() === t() ? accent : muted}
+                  color={current() === t() ? colors().accent : colors().muted}
                   size={p.compact ? 13 : 14}
                 />
               </View>
@@ -468,34 +462,34 @@ export function PullHeader(p: {
             accessibilityLabel={checkLabel()}
             style={{ ...plain, marginStart: "auto" }}
             onPress={() => reveal(p.showChecks)}
-            hoverStyle={hover}
-            focusVisibleStyle={focusRing}
+            hoverStyle={hover()}
+            focusVisibleStyle={focusRing()}
           >
             <If when={checkTone(checks()) === "success"}>
-              <Icon name="check" color={colors.success} />
+              <Icon name="check" color={colors().success} />
             </If>
             <Label
               text={checkLabel()}
               size={12}
-              color={checkTone(checks()) === "failure" ? colors.danger : muted}
+              color={checkTone(checks()) === "failure" ? colors().danger : colors().muted}
             />
           </View>
         </If>
         <If when={current() === "Timeline"}>
           <View style={{ ...wrap, marginStart: "auto", maxWidth: "100%" }}>
             <Icon name="comment" />
-            <Label text={String(i().feedback.length)} color={muted} />
+            <Label text={String(i().feedback.length)} color={colors().muted} />
             <If when={d()?.commits.length}>
               <Label
                 text={"·  " + countText(d()?.commits.length || 0, "{count} commit", "{count} commits")}
-                color={muted}
+                color={colors().muted}
               />
             </If>
             <Sort newest={p.newest} toggle={p.sort} />
           </View>
         </If>
         <If when={["Review", "Manage"].includes(current())}>
-          <Label strong text={current()} color={accent} />
+          <Label strong text={current()} color={colors().accent} />
         </If>
       </View>
     </View>
@@ -520,7 +514,7 @@ export function SummaryDetails(p: {
           <View style={wrap}>
             <View style={{ ...row, minWidth: 100 * fontScale(), maxWidth: "100%" }}>
               <Icon name="people" />
-              <Label text="Reviewers" color={muted} />
+              <Label text="Reviewers" color={colors().muted} />
             </View>
             <Label grow text={d()?.reviewers.join(", ") || "None"} />
             <If when={d()?.state === "open"}>
@@ -535,7 +529,7 @@ export function SummaryDetails(p: {
           <View style={wrap}>
             <View style={{ ...row, minWidth: 100 * fontScale(), maxWidth: "100%" }}>
               <Icon name="tag" />
-              <Label text="Labels" color={muted} />
+              <Label text="Labels" color={colors().muted} />
             </View>
             <Label grow text={meta()?.labels.join(", ") || "None"} />
             <If when={meta()}>
@@ -555,7 +549,7 @@ export function SummaryDetails(p: {
           <If
             when={d()?.body || s.picked().description}
             else={
-              <Label color={muted} text={s.loading() ? "Loading description…" : "No description provided."} />
+              <Label color={colors().muted} text={s.loading() ? "Loading description…" : "No description provided."} />
             }
           >
             <View selectable>{p.children}</View>
@@ -569,7 +563,7 @@ export function SummaryDetails(p: {
             <Label text={[d()?.checks, d()?.decision, d()?.mergeable].filter(Boolean).join("  ·  ")} strong />
             <Each of={d()?.checksList}>
               {(c) => (
-                <View style={{ ...wrap, ...rule, paddingBottom: 8 }}>
+                <View style={{ ...wrap, ...rule(), paddingBottom: 8 }}>
                   <Label text={c().name} grow />
                   <Pill text={c().state} tone={checkTone(c().state)} />
                   <If when={c().url?.startsWith("https://github.com/")}>
@@ -607,14 +601,14 @@ export function Files(p: { s: Store }) {
   }
   return (
     <View style={{ flexGrow: 1 }}>
-      <View style={{ ...wrap, ...rule, paddingHorizontal: 16, paddingVertical: 6 }}>
+      <View style={{ ...wrap, ...rule(), paddingHorizontal: 16, paddingVertical: 6 }}>
         <View
           role="button"
           focusable
           accessibilityLabel="All commits"
-          style={{ ...plain, paddingHorizontal: 8, backgroundColor: pale }}
-          hoverStyle={hover}
-          focusVisibleStyle={focusRing}
+          style={{ ...plain, paddingHorizontal: 8, backgroundColor: colors().pale }}
+          hoverStyle={hover()}
+          focusVisibleStyle={focusRing()}
           onPress={() => s.switchTab("Commits")}
         >
           <Label text="All commits" size={12} strong />
@@ -631,7 +625,7 @@ export function Files(p: { s: Store }) {
               " viewed"
             }
             size={12}
-            color={muted}
+            color={colors().muted}
           />
           <If when={files().length}>
             <View style={{ marginStart: "auto" }}>
@@ -642,20 +636,20 @@ export function Files(p: { s: Store }) {
       </View>
       <If when={s.diffReady() && files().length !== s.detail()?.count}>
         <Label
-          color={colors.danger}
+          color={colors().danger}
           text="Partial file list from GitHub. Check the full PR before approving."
         />
       </If>
       <If when={s.diffReady() && !s.detail()?.count}>
         <View style={pad}>
-          <Label text="No files changed." color={muted} />
+          <Label text="No files changed." color={colors().muted} />
         </View>
       </If>
       <List each={files()} estimatedItemSize={36} style={{ flex: 1, minHeight: 130 }}>
         {(f, k) => (
           <View
             style={{ ...wrap, paddingHorizontal: 14, paddingVertical: 2 }}
-            hoverStyle={{ backgroundColor: colors.rowHover }}
+            hoverStyle={{ backgroundColor: colors().rowHover }}
           >
             <View
               role="button"
@@ -663,14 +657,14 @@ export function Files(p: { s: Store }) {
               accessibilityLabel={"Open diff for " + f().filename + " · " + f().status}
               onPress={() => inspect(k())}
               style={{ ...plain, flex: 1, minWidth: 108, gap: 9, paddingVertical: 6 }}
-              focusVisibleStyle={focusRing}
+              focusVisibleStyle={focusRing()}
             >
               <Icon name="right" />
               <View
                 style={{
                   borderRadius: 4,
                   borderWidth: 1.5,
-                  borderColor: colors.modification,
+                  borderColor: colors().modification,
                   alignItems: "center",
                   justifyContent: "center",
                   width: 16,
@@ -679,7 +673,7 @@ export function Files(p: { s: Store }) {
               >
                 <Label
                   strong
-                  color={colors.modification}
+                  color={colors().modification}
                   size={11}
                   text={
                     f().status === "added"
@@ -706,8 +700,8 @@ export function Files(p: { s: Store }) {
                   s.touch()
                 }}
                 style={{ ...plain, paddingHorizontal: 5 }}
-                focusVisibleStyle={focusRing}
-                hoverStyle={hover}
+                focusVisibleStyle={focusRing()}
+                hoverStyle={hover()}
               >
                 <View
                   style={{
@@ -717,15 +711,15 @@ export function Files(p: { s: Store }) {
                     justifyContent: "center",
                     borderRadius: 4,
                     borderWidth: 1,
-                    borderColor: viewed(f()) ? accent : colors.fieldBorder,
-                    backgroundColor: viewed(f()) ? accent : colors.surface,
+                    borderColor: viewed(f()) ? colors().accent : colors().fieldBorder,
+                    backgroundColor: viewed(f()) ? colors().accent : colors().surface,
                   }}
                 >
                   <If when={viewed(f())}>
-                    <Label strong size={12} text="✓" color={colors.onFill} />
+                    <Label strong size={12} text="✓" color={colors().onFill} />
                   </If>
                 </View>
-                <Label text="Viewed" size={12} color={muted} />
+                <Label text="Viewed" size={12} color={colors().muted} />
               </View>
             </View>
           </View>
@@ -762,23 +756,23 @@ export function Artifacts(p: { s: Store }) {
   return (
     <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 10 }}>
       <If when={loading()}>
-        <Label color={muted} text="Loading workflow artifacts…" />
+        <Label color={colors().muted} text="Loading workflow artifacts…" />
       </If>
       <If when={error()}>
-        <Label color={colors.danger} text={error()} />
+        <Label color={colors().danger} text={error()} />
         <View style={row}>
           <Button label="Try again" on={load} />
         </View>
       </If>
       <If when={!loading() && !error() && !files().length}>
-        <Label color={muted} text="No workflow artifacts for this commit." />
+        <Label color={colors().muted} text="No workflow artifacts for this commit." />
       </If>
       <Each of={files()}>
         {(f) => (
-          <View style={{ ...wrap, ...rule, paddingBottom: 10 }}>
+          <View style={{ ...wrap, ...rule(), paddingBottom: 10 }}>
             <Icon name="file" />
             <Label grow strong text={f().name} />
-            <Label color={muted} text={Math.ceil(f().size / 1024) + " KB"} />
+            <Label color={colors().muted} text={Math.ceil(f().size / 1024) + " KB"} />
             <If when={f().expired} else={<Button label="Download ↗" on={() => s.open(f().url)} />}>
               <Pill text="Expired" />
             </If>

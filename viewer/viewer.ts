@@ -1,6 +1,6 @@
 import { FileTree, type GitStatusEntry } from "@pierre/trees"
 import { CodeView, processFile, type CodeViewDiffItem, type SelectedLineRange } from "@pierre/diffs"
-import * as colors from "../desktop/colors"
+import { palettes } from "../desktop/colors"
 import type { ReviewPage } from "../desktop/reviewPage"
 import { countText } from "../desktop/countText"
 
@@ -9,12 +9,13 @@ declare global {
     nsh: { postMessage(data: string): void }
   }
 }
-for (const [role, value] of Object.entries(colors)) {
-  document.documentElement.style.setProperty("--" + role, value)
+function applyScheme(scheme: ReviewPage["scheme"]) {
+  const root = document.documentElement.style
+  root.colorScheme = scheme
+  for (const [role, value] of Object.entries(palettes[scheme])) {
+    root.setProperty("--" + role, value)
+  }
 }
-
-// Reveal the controls only after the palette is installed, before measuring the rail.
-document.body.hidden = false
 
 const el = (id: string) => document.getElementById(id)!
 const narrow = matchMedia("(max-width:580px)")
@@ -51,7 +52,6 @@ function resize(width: number) {
   divider.setAttribute("aria-valuemax", String(max))
   divider.setAttribute("aria-valuenow", String(value))
 }
-resize(el("tree").offsetWidth || 220)
 window.onresize = () => {
   if (!narrow.matches) resize(Number(divider.getAttribute("aria-valuenow")))
 }
@@ -145,9 +145,9 @@ function updateTree(page: ReviewPage) {
           text: summary,
           title: summary,
           parts: [
-            ...(file.reviewed ? [{ text: "✓", color: colors.accent }] : []),
-            { text: "+" + file.additions, color: colors.addition },
-            { text: "−" + file.deletions, color: colors.deletion },
+            ...(file.reviewed ? [{ text: "✓", color: "var(--accent)" }] : []),
+            { text: "+" + file.additions, color: "var(--addition)" },
+            { text: "−" + file.deletions, color: "var(--deletion)" },
           ],
         }
       },
@@ -185,11 +185,12 @@ function select(range: SelectedLineRange) {
 function options() {
   return {
     diffStyle: split ? ("split" as const) : ("unified" as const),
-    theme: "github-light-high-contrast",
-    themeType: "light" as const,
+    theme: { light: "github-light-high-contrast", dark: "github-dark-high-contrast" },
+    themeType: state?.scheme ?? ("system" as const),
     // Use the same solid row colors as Basic view, including when WebKit
     // resolves the library's light-dark() background mixes in dark mode.
     unsafeCSS: `
+      :host { --diffs-bg: var(--surface); }
       [data-line-type="change-addition"] { background-color: var(--addedSurface) }
       [data-line-type="change-deletion"] { background-color: var(--deletedSurface) }
       [data-hovered] { background-color: var(--lineHover) }
@@ -257,6 +258,12 @@ el("find").onclick = () => code.openSearch({ mode: "find", scope: "all" })
 
 function render(page: ReviewPage) {
   const previous = state
+  if (page.scheme !== previous?.scheme) applyScheme(page.scheme)
+  if (!previous) {
+    // Install the native palette before revealing or measuring the controls.
+    document.body.hidden = false
+    resize(el("tree").offsetWidth || 220)
+  }
   const changed =
     previous?.path !== page.path || previous.patch !== page.patch || previous.readOnly !== page.readOnly
   if (changed || previous?.previous !== page.previous) {
@@ -270,6 +277,7 @@ function render(page: ReviewPage) {
   }
   updateTree(page)
   state = page
+  if (!changed && previous.scheme !== page.scheme) layout(split)
   if (changed || JSON.stringify(page.sections) !== JSON.stringify(previous?.sections)) {
     if (changed) {
       code.closeSearch()

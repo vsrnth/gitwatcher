@@ -1,5 +1,5 @@
 import { computed, signal, View } from "nsh"
-import { Button, Field, Label, danger, muted, wrap, rule } from "./ui"
+import { colors, Button, Field, Label, wrap, rule } from "./ui"
 import type { Store } from "./store"
 import type { Group } from "./model"
 import { countText } from "./countText"
@@ -85,12 +85,12 @@ export function Rules(props: { s: Store }) {
         <Button active={!!b().syncDone} label="Confirm Done on GitHub" on={() => change("syncDone")} />
       </View>
       <Label
-        color={muted}
+        color={colors().muted}
         text="Include your open work even without feedback. Confirm Done on GitHub also offers to clear the matching notification when you finish an item."
       />
       <Label strong size={16} text="Inbox groups" />
       <Label
-        color={muted}
+        color={colors().muted}
         text="First match wins. Combine filters with spaces and alternatives with commas. Use * for all other items."
       />
       <View style={wrap}>
@@ -137,7 +137,7 @@ export function Rules(props: { s: Store }) {
       </View>
       <If when={nameError()}>
         <View role="alert" accessibilityLiveRegion="assertive">
-          <Label color={danger} text={nameError()} />
+          <Label color={colors().danger} text={nameError()} />
         </View>
       </If>
       <Field
@@ -157,7 +157,7 @@ export function Rules(props: { s: Store }) {
       </If>
       <Each of={b().groups}>
         {(g, k) => (
-          <View style={{ ...rule, paddingBottom: 12, gap: 6 }}>
+          <View style={{ ...rule(), paddingBottom: 12, gap: 6 }}>
             <View style={wrap}>
               <View style={{ flex: 1, minWidth: 120 }}>
                 <Label text={g().name} strong />
@@ -192,11 +192,11 @@ export function Rules(props: { s: Store }) {
                 }}
               />
             </View>
-            <Label text={g().pattern} code color={muted} size={12} />
+            <Label text={g().pattern} code color={colors().muted} size={12} />
             <View style={wrap}>
               <Button label={g().hidden ? "Unhide" : "Hide"} on={() => toggle(g(), "hidden")} />
               <If when={g().hidden}>
-                <Label color={muted} text="Banners and badge counts are off while this group is hidden." />
+                <Label color={colors().muted} text="Banners and badge counts are off while this group is hidden." />
               </If>
               <If when={!g().hidden}>
                 <Button label="Notify" active={g().notify !== false} on={() => toggle(g(), "notify")} />
@@ -208,7 +208,7 @@ export function Rules(props: { s: Store }) {
       </Each>
       <Label text="Offline review" size={16} strong />
       <Label
-        color={muted}
+        color={colors().muted}
         text="Keep up to ten PR snapshots including private code on this device. Turning this off removes cached snapshots, preserving drafts and review history."
       />
       <If
