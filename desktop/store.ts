@@ -436,6 +436,8 @@ export function createStore(demo = false, gh = github) {
       now.set(Date.now())
     }
   }
+  const needsFiles = (name: string) => name === "Code" || name === "Changes"
+  const needsChanges = (name: string) => needsFiles(name) || name === "Timeline" || name === "Commits"
   async function refresh(i: Item) {
     if (demo || !i.number) return
     const v = ++loadingVersion,
@@ -477,7 +479,7 @@ export function createStore(demo = false, gh = github) {
       detail.set(d)
       touch()
       loading.set("")
-      if (tab() === "Changes" || tab() === "Commits") await fetchChanges()
+      if (needsChanges(tab())) await fetchChanges()
     } catch (e) {
       if (v === loadingVersion) {
         loading.set("")
@@ -521,9 +523,20 @@ export function createStore(demo = false, gh = github) {
       d = detail(),
       v = loadingVersion
     if (!i || !d || diffReady() || loading() || demo) return
-    loading.set("Loading changes")
+    const commitsOnly = !needsFiles(tab())
+    if (commitsOnly && d.commits.length) return
+    outcome.set("")
+    loading.set(commitsOnly ? "Loading commits" : "Loading changes")
     try {
-      const info = await gh.changes(i, d.head)
+      // Opening the timeline should not download every patch on a large PR.
+      if (commitsOnly) {
+        const commits = await gh.pullCommits(i, d.head)
+        if (v !== loadingVersion) return
+        detail.set({ ...d, commits })
+        if (!needsFiles(tab())) return
+        loading.set("Loading changes")
+      }
+      const info = await gh.changes(i, d.head, detail()?.commits)
       if (v === loadingVersion) {
         detail.set({ ...d, ...info })
         cache(i, { ...d, ...info })
@@ -538,7 +551,7 @@ export function createStore(demo = false, gh = github) {
   function switchTab(name: string) {
     if (name !== "Changes") moving.set(null)
     tab.set(name)
-    if (["Changes", "Commits"].includes(name)) void fetchChanges()
+    if (needsChanges(name)) void fetchChanges()
   }
   async function find(value: string) {
     if (!account && !demo) return flash("Run gh auth login in Terminal, then sync.")

@@ -25,7 +25,22 @@ export type FileChange = {
   patch?: string
   previous_filename?: string
 }
+export type PullCommit = {
+  sha: string
+  title: string
+  url: string
+  author?: string
+  time?: string
+  additions?: number
+  deletions?: number
+}
 export type Detail = {
+  createdAt?: string
+  updatedAt?: string
+  closedAt?: string
+  mergedAt?: string
+  additions?: number
+  deletions?: number
   id: string
   title: string
   author: string
@@ -39,7 +54,7 @@ export type Detail = {
   decision: string
   mergeable: string
   reviewers: string[]
-  commits: { sha: string; title: string; url: string }[]
+  commits: PullCommit[]
   files: FileChange[]
   count: number
   checksList: { name: string; state: string; url?: string }[]

@@ -1,10 +1,21 @@
 import * as colors from "./colors"
+import {
+  PullHeader,
+  Avatar,
+  SummaryDetails,
+  Files,
+  Artifacts,
+  Sort,
+  Disclosure,
+  Icon,
+  toggleViewed,
+} from "./PullRequest"
 import { ReviewViewer } from "./ReviewViewer"
 import type { ReviewPage } from "./reviewPage"
 import { suggestion } from "./suggestion"
 import { Source, Commits } from "./Source"
 import { TextView } from "nsh/base"
-import { View, Scroll, signal, List, computed, fontScale } from "nsh"
+import { View, Scroll, signal, List, computed, fontScale, effect } from "nsh"
 import { type Store, editor, message } from "./store"
 import { actionLabel, confirmLabel } from "./copy"
 import { countText } from "./countText"
@@ -42,13 +53,16 @@ import {
   scrollbar,
 } from "./ui"
 
-function Markdown(p: { body: string; s: Store }) {
+function Markdown(p: { body: string; s: Store; description?: boolean }) {
   return (
     <TextView
       markdown={p.body}
       selectable
       options={{ html: true, images: false }}
-      styles={{ root: { color: ink, fontSize: 13 }, paragraph: { maxWidth: 445 * fontScale() } }}
+      styles={{
+        root: { color: ink, fontSize: p.description ? 14 : 13 },
+        paragraph: { maxWidth: (p.description ? 800 : 445) * fontScale() },
+      }}
       onLinkPress={(e) => p.s.open(e.url)}
     />
   )
@@ -245,7 +259,25 @@ export function Confirm(props: { s: Store }) {
     </View>
   )
 }
-function Discussion(props: { s: Store }) {
+type Jump = { section: "Checks" | "Comments" }
+
+function Discussion(props: { s: Store; jump: Jump | null }) {
+  const pull = () => props.s.picked().type === "PullRequest"
+  const checks = signal(false),
+    comments = signal(true),
+    filters = signal(false),
+    newest = signal(true)
+  let checksRef: import("nsh/types").ViewRef, commentsRef: import("nsh/types").ViewRef
+  effect(() => {
+    const target = props.jump?.section
+    if (target === "Checks") {
+      checks.set(true)
+      checksRef?.reveal({ animated: false })
+    } else if (target === "Comments") {
+      comments.set(true)
+      commentsRef?.reveal({ animated: false })
+    }
+  })
   const s = props.s
   let composer: import("nsh/types").ViewRef
   let composing = false
@@ -255,192 +287,240 @@ function Discussion(props: { s: Store }) {
   const original = signal(""),
     focus = signal(""),
     preview = signal(false)
-  const events = () =>
-    i().feedback.filter((e) =>
+  const events = () => {
+    const matching = i().feedback.filter((e) =>
       focus()
         ? e.id === focus()
         : filter() === "All" || (filter() === "New" ? i().pending.includes(e.id) : !!e.root && !e.resolved),
     )
+    return newest() ? matching : matching.reverse()
+  }
   return (
     <View style={{ flexGrow: 1 }}>
-      <View
-        role="tablist"
-        accessibilityLabel="Discussion filters"
-        style={{ ...wrap, paddingHorizontal: 16, paddingVertical: 8 }}
-      >
-        <Each of={["All", "New", "Unresolved"]}>
-          {(f) => (
-            <Button
-              small
-              kind="tab"
-              label={f()}
-              active={filter() === f()}
-              on={() => {
-                focus.set("")
-                filter.set(f())
-              }}
-            />
-          )}
-        </Each>
-        <If when={i().pending.length}>
-          <Each of={[-1, 1]}>
-            {(step) => (
-              <Button
-                small
-                label={step() === 1 ? "Next new" : "Previous"}
-                on={() => {
-                  const ids = i()
-                    .feedback.filter((e) => i().pending.includes(e.id))
-                    .map((e) => e.id)
-                  if (!ids.length) return
-                  const n = ids.indexOf(focus())
-                  focus.set(
-                    ids[n < 0 ? (step() > 0 ? 0 : ids.length - 1) : (n + step() + ids.length) % ids.length],
-                  )
-                  filter.set("New")
-                }}
-              />
-            )}
-          </Each>
-        </If>
-      </View>
       <Scroll
         style={{ flex: 1, minHeight: 120 }}
         contentStyle={{ paddingHorizontal: 20, paddingBottom: 22, gap: 4 }}
+        scrollbar={scrollbar("Scroll discussion")}
       >
-        <If when={filter() === "All" && (s.detail()?.body || i().description)}>
-          <View style={{ ...rule, paddingBottom: 14, gap: 7 }}>
-            <Label text="Description" strong />
-            <View selectable>
-              <Markdown s={s} body={s.detail()?.body || i().description || ""} />
-            </View>
-          </View>
-        </If>
-        <If when={!events().length && !s.loading() && !s.outcome()}>
-          <Label
-            color={muted}
-            text={
-              !i().number
-                ? "Open GitHub to view this notification."
-                : filter() === "New"
-                  ? "No new feedback."
-                  : filter() === "Unresolved"
-                    ? "No unresolved threads."
-                    : "No feedback yet. Leave a comment to start the discussion."
-            }
-          />
-          <If when={filter() !== "All"}>
-            <Button
-              label="Show all"
-              on={() => {
-                focus.set("")
-                filter.set("All")
-              }}
+        <If when={pull()}>
+          <SummaryDetails
+            s={s}
+            checks={checks()}
+            toggle={() => checks.set(!checks())}
+            checksRef={(node) => {
+              checksRef = node
+            }}
+          >
+            <Markdown description s={s} body={s.detail()?.body || i().description || ""} />
+          </SummaryDetails>
+          <View
+            ref={(node) => {
+              commentsRef = node
+            }}
+            style={wrap}
+          >
+            <Disclosure
+              label={"Comments (" + i().feedback.length + ")"}
+              open={comments()}
+              toggle={() => comments.set(!comments())}
             />
-          </If>
-        </If>
-        <Each of={events()}>
-          {(e) => (
-            <View style={{ ...rule, paddingVertical: 13, gap: 8 }}>
-              <View style={wrap}>
+            <If when={comments()}>
+              <View style={{ ...wrap, marginStart: "auto", maxWidth: "100%" }}>
                 <View
+                  role="button"
+                  focusable
+                  accessibilityLabel="Filter comments"
+                  accessibilityState={{ expanded: filters() }}
+                  onPress={() => filters.set(!filters())}
+                  focusVisibleStyle={focusRing}
+                  hoverStyle={{ backgroundColor: pale }}
                   style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 13,
-                    backgroundColor: soft,
-                    alignItems: "center",
-                    justifyContent: "center",
+                    ...row,
+                    gap: 5,
+                    minHeight: 26,
+                    paddingHorizontal: 5,
+                    borderRadius: 5,
+                    cursor: "pointer",
                   }}
                 >
-                  <Label text={e().who.slice(0, 2).toUpperCase()} size={11} strong color={accent} />
+                  <Icon name="filter" />
+                  <Label size={12} color={muted} text={filter() === "All" ? "Filter" : filter()} />
                 </View>
-                <Label strong text={e().who} />
-                <Label text={e().kind + "  ·  " + age(e().time, s.now())} color={muted} size={12} />
-                <If when={i().pending.includes(e().id)}>
-                  <Pill text="New" />
-                </If>
-                <If when={e().resolved}>
-                  <Pill text="Resolved" />
-                </If>
-                <If when={e().outdated}>
-                  <Pill text="Outdated" tone="failure" />
-                </If>
+                <Sort newest={newest()} toggle={() => newest.set(!newest())} />
               </View>
-              <If when={e().path}>
-                <Label
-                  text={(e().path || "") + (e().line ? "   L" + e().line : "")}
-                  size={12}
-                  code
-                  color={accent}
-                />
-              </If>
-              <If when={e().original}>
-                <View style={row}>
+            </If>
+          </View>
+        </If>
+        <If when={!pull() || comments()}>
+          <If when={!pull() || filters()}>
+            <View
+              role="tablist"
+              accessibilityLabel="Discussion filters"
+              style={{ ...wrap, paddingVertical: 8 }}
+            >
+              <Each of={["All", "New", "Unresolved"]}>
+                {(f) => (
                   <Button
                     small
-                    label={original() === e().id ? "Hide original" : "Show original"}
-                    on={() => original.set(original() === e().id ? "" : e().id)}
-                  />
-                </View>
-                <If when={original() === e().id}>
-                  <View selectable style={{ padding: 9, backgroundColor: pale }}>
-                    <Label code text={e().original || ""} size={12} />
-                  </View>
-                </If>
-              </If>
-              <If when={e().body}>
-                <View selectable>
-                  <Markdown s={s} body={e().body} />
-                </View>
-              </If>
-              <View style={wrap}>
-                <If
-                  when={
-                    s.detail()?.state === "open" &&
-                    s.detail()?.localBranch &&
-                    suggestion(e(), s.detail()?.head)
-                  }
-                >
-                  <Button
-                    small
-                    label="Apply suggestion"
-                    on={() => {
-                      if (s.preview()) return
-                      const change = suggestion(e(), s.detail()?.head)
-                      if (!change) return
-                      s.draft("Commit suggestion")
-                      s.preview.set({ ...s.preview()!, change, branch: s.detail()?.localBranch })
-                    }}
-                  />
-                </If>
-                <If when={e().root}>
-                  <Button small label="Reply" on={() => s.draft("Reply", "", String(e().root))} />
-                </If>
-                <If when={e().thread}>
-                  <Button
-                    small
-                    label={e().resolved ? "Reopen thread" : "Resolve"}
-                    on={() => s.draft(e().resolved ? "Reopen thread" : "Resolve", "", e().thread)}
-                  />
-                </If>
-                <If when={i().pending.includes(e().id)}>
-                  <Button
-                    small
-                    label="Seen"
+                    kind="tab"
+                    label={f()}
+                    active={filter() === f()}
                     on={() => {
                       focus.set("")
-                      i().pending = i().pending.filter((id) => id !== e().id)
-                      if (!i().pending.length) i().unread = false
-                      s.touch()
+                      filter.set(f())
                     }}
                   />
-                </If>
-                <Button small label="Permalink ↗" on={() => s.open(e().url)} />
+                )}
+              </Each>
+              <If when={i().pending.length}>
+                <Each of={[-1, 1]}>
+                  {(step) => (
+                    <Button
+                      small
+                      label={step() === 1 ? "Next new" : "Previous"}
+                      on={() => {
+                        const ids = i()
+                          .feedback.filter((e) => i().pending.includes(e.id))
+                          .map((e) => e.id)
+                        if (!newest()) ids.reverse()
+                        if (!ids.length) return
+                        const n = ids.indexOf(focus())
+                        focus.set(
+                          ids[
+                            n < 0 ? (step() > 0 ? 0 : ids.length - 1) : (n + step() + ids.length) % ids.length
+                          ],
+                        )
+                        filter.set("New")
+                      }}
+                    />
+                  )}
+                </Each>
+              </If>
+            </View>
+          </If>
+          <If when={!pull() && filter() === "All" && i().description}>
+            <View style={{ ...rule, paddingBottom: 14, gap: 7 }}>
+              <Label text="Description" strong />
+              <View selectable>
+                <Markdown s={s} body={s.detail()?.body || i().description || ""} />
               </View>
             </View>
-          )}
-        </Each>
+          </If>
+          <If when={!events().length && !s.loading() && !s.outcome()}>
+            <Label
+              color={muted}
+              text={
+                !i().number
+                  ? "Open GitHub to view this notification."
+                  : filter() === "New"
+                    ? "No new feedback."
+                    : filter() === "Unresolved"
+                      ? "No unresolved threads."
+                      : "No feedback yet. Leave a comment to start the discussion."
+              }
+            />
+            <If when={filter() !== "All"}>
+              <Button
+                label="Show all"
+                on={() => {
+                  focus.set("")
+                  filter.set("All")
+                }}
+              />
+            </If>
+          </If>
+          <Each of={events()}>
+            {(e) => (
+              <View style={{ ...rule, paddingVertical: 13, gap: 8 }}>
+                <View style={wrap}>
+                  <Avatar name={e().who} />
+                  <Label strong text={e().who} />
+                  <Label text={e().kind + "  ·  " + age(e().time, s.now())} color={muted} size={12} />
+                  <If when={i().pending.includes(e().id)}>
+                    <Pill text="New" />
+                  </If>
+                  <If when={e().resolved}>
+                    <Pill text="Resolved" />
+                  </If>
+                  <If when={e().outdated}>
+                    <Pill text="Outdated" tone="failure" />
+                  </If>
+                </View>
+                <If when={e().path}>
+                  <Label
+                    text={(e().path || "") + (e().line ? "   L" + e().line : "")}
+                    size={12}
+                    code
+                    color={accent}
+                  />
+                </If>
+                <If when={e().original}>
+                  <View style={row}>
+                    <Button
+                      small
+                      label={original() === e().id ? "Hide original" : "Show original"}
+                      on={() => original.set(original() === e().id ? "" : e().id)}
+                    />
+                  </View>
+                  <If when={original() === e().id}>
+                    <View selectable style={{ padding: 9, backgroundColor: pale }}>
+                      <Label code text={e().original || ""} size={12} />
+                    </View>
+                  </If>
+                </If>
+                <If when={e().body}>
+                  <View selectable>
+                    <Markdown s={s} body={e().body} />
+                  </View>
+                </If>
+                <View style={wrap}>
+                  <If
+                    when={
+                      s.detail()?.state === "open" &&
+                      s.detail()?.localBranch &&
+                      suggestion(e(), s.detail()?.head)
+                    }
+                  >
+                    <Button
+                      small
+                      label="Apply suggestion"
+                      on={() => {
+                        if (s.preview()) return
+                        const change = suggestion(e(), s.detail()?.head)
+                        if (!change) return
+                        s.draft("Commit suggestion")
+                        s.preview.set({ ...s.preview()!, change, branch: s.detail()?.localBranch })
+                      }}
+                    />
+                  </If>
+                  <If when={e().root}>
+                    <Button small label="Reply" on={() => s.draft("Reply", "", String(e().root))} />
+                  </If>
+                  <If when={e().thread}>
+                    <Button
+                      small
+                      label={e().resolved ? "Reopen thread" : "Resolve"}
+                      on={() => s.draft(e().resolved ? "Reopen thread" : "Resolve", "", e().thread)}
+                    />
+                  </If>
+                  <If when={i().pending.includes(e().id)}>
+                    <Button
+                      small
+                      label="Seen"
+                      on={() => {
+                        focus.set("")
+                        i().pending = i().pending.filter((id) => id !== e().id)
+                        if (!i().pending.length) i().unread = false
+                        s.touch()
+                      }}
+                    />
+                  </If>
+                  <Button small label="Permalink ↗" on={() => s.open(e().url)} />
+                </View>
+              </View>
+            )}
+          </Each>
+        </If>
       </Scroll>
       <If when={i().number > 0 && !s.preview()}>
         <View
@@ -683,16 +763,7 @@ function Changes(props: { s: Store }) {
     }
   }
   function mark() {
-    const f = file(),
-      v = (i().viewed ??= {})
-    const sections = (i().sections ??= {})
-    if (checked(s.file())) {
-      delete v[f.filename]
-      delete sections[f.filename]
-    } else {
-      v[f.filename] = fileToken(f)
-      sections[f.filename] = hunks()
-    }
+    toggleViewed(i(), file())
     s.touch()
     reconcileSelection()
   }
@@ -759,6 +830,7 @@ function Changes(props: { s: Store }) {
       <If when={!source()}>
         <If when={!line()}>
           <View style={{ ...wrap, ...pad }}>
+            <Button small label="‹ All files" on={() => s.switchTab("Code")} />
             <View style={{ flex: 1, minWidth: 110 }}>
               <Field
                 placeholder="Files or patch text"
@@ -1450,29 +1522,19 @@ function Manage(props: { s: Store }) {
     </Scroll>
   )
 }
-export function Reader(props: { s: Store }) {
-  const s = props.s
-  const i = s.picked,
-    d = s.detail
-  const tabs = () =>
-    d() ? ["Discussion", "Changes", "Commits", "Checks", "Review", "Manage"] : ["Discussion", "Manage"]
-  const small = signal(false),
+function IssueHeader(props: { s: Store; small: boolean }) {
+  const s = props.s,
+    i = s.picked,
     expanded = signal(false)
   return (
-    <Scroll
-      style={{ flex: 1, backgroundColor: colors.surface }}
-      scrollbar={scrollbar("Scroll conversation")}
-      testID="reader"
-      onLayout={({ bounds }) => small.set(bounds.size.height < 550 || bounds.size.width < 500)}
-      contentStyle={{ flexGrow: 1 }}
-    >
-      <If when={small()}>
+    <View>
+      <If when={props.small}>
         <View style={{ ...row, paddingHorizontal: 14, paddingVertical: 6 }}>
           <Label fill strong lines={1} text={i().title} />
           <Button label={expanded() ? "Hide details" : "Details"} on={() => expanded.set(!expanded())} />
         </View>
       </If>
-      <If when={!small() || expanded()}>
+      <If when={!props.small || expanded()}>
         <View style={{ ...pad, gap: 10 }}>
           <View style={wrap}>
             <View style={{ flex: 1, minWidth: 118 }}>
@@ -1503,28 +1565,12 @@ export function Reader(props: { s: Store }) {
               }}
             />
             <Button
-              primary={
-                !s.preview() &&
-                s.tab() !== "Changes" &&
-                s.tab() !== "Review" &&
-                !(s.tab() === "Discussion" && i().note?.trim())
-              }
+              primary={!s.preview() && !(s.tab() === "Discussion" && i().note?.trim())}
               label={i().done ? "Restore" : "Done"}
               on={() => s.done(i())}
             />
           </View>
           <Label text={i().title} strong size={20} />
-          <If when={d()}>
-            <View style={wrap}>
-              <Pill text={d()?.draft ? "Draft" : d()?.state || ""} />
-              <Label text={"@" + d()?.author} strong size={12} />
-              <Label text={d()?.base + "  ←  " + d()?.branch} size={12} color={muted} fill code />
-              <Pill text={d()?.checks || ""} tone={checkTone(d()?.checks || "")} />
-            </View>
-          </If>
-          <If when={i().seenHead && i().head !== i().seenHead}>
-            <Label color={accent} text="New commits since you marked this done" />
-          </If>
         </View>
       </If>
       <View
@@ -1532,20 +1578,13 @@ export function Reader(props: { s: Store }) {
         accessibilityLabel="Conversation"
         style={{ ...wrap, ...rule, paddingHorizontal: 14, paddingBottom: 8 }}
       >
-        <Each of={tabs()}>
+        <Each of={["Discussion", "Manage"]}>
           {(t) => (
             <Button
               small
               kind="tab"
               active={s.tab() === t()}
-              label={
-                t() +
-                (t() === "Changes"
-                  ? " " + d()?.count
-                  : t() === "Review" && i().drafts.length
-                    ? " " + i().drafts.length
-                    : "")
-              }
+              label={t()}
               on={() => {
                 expanded.set(false)
                 s.switchTab(t())
@@ -1554,8 +1593,48 @@ export function Reader(props: { s: Store }) {
           )}
         </Each>
       </View>
+    </View>
+  )
+}
+
+export function Reader(props: { s: Store }) {
+  const s = props.s
+  const i = s.picked,
+    d = s.detail
+  const pull = () => i().type === "PullRequest"
+  const newest = signal(true),
+    jump = signal<Jump | null>(null)
+  effect(() => {
+    if (s.tab() !== "Discussion") jump.set(null)
+  })
+  function showSection(section: Jump["section"]) {
+    s.switchTab("Discussion")
+    jump.set({ section })
+  }
+  const small = signal(false)
+  return (
+    <Scroll
+      style={{ flex: 1, backgroundColor: colors.surface }}
+      scrollbar={scrollbar("Scroll conversation")}
+      testID="reader"
+      onLayout={({ bounds }) => small.set(bounds.size.height < 550 || bounds.size.width < 500)}
+      contentStyle={{ flexGrow: 1 }}
+    >
+      <If when={pull()} else={<IssueHeader s={s} small={small()} />}>
+        <PullHeader
+          s={s}
+          compact={small()}
+          showComments={() => showSection("Comments")}
+          showChecks={() => showSection("Checks")}
+          newest={newest()}
+          sort={() => newest.set(!newest())}
+        />
+      </If>
       <If when={s.loading() || s.outcome() || d()?.warning}>
         <View style={{ padding: 10, backgroundColor: pale }}>
+          <If when={s.outcome() && pull() && !s.loading()}>
+            <Button label="Retry" on={() => s.refresh(i())} />
+          </If>
           <Label
             color={s.loading() ? accent : danger}
             text={s.loading() || s.outcome() || d()?.warning || ""}
@@ -1564,38 +1643,29 @@ export function Reader(props: { s: Store }) {
       </If>
       <View style={{ flexGrow: 1, minHeight: 165 }}>
         <If when={s.tab() === "Discussion"}>
-          <Discussion s={s} />
+          <Discussion s={s} jump={jump()} />
         </If>
         <If when={s.tab() === "Manage"}>
           <Manage s={s} />
         </If>
-        <If when={s.tab() === "Changes"}>
-          <Each of={[d()?.head || ""]}>{() => <Changes s={s} />}</Each>
-        </If>
-        <If when={s.tab() === "Review"}>
-          <Review s={s} />
-        </If>
-        <If when={s.tab() === "Commits"}>
-          <Commits s={s} />
-        </If>
-        <If when={s.tab() === "Checks"}>
-          <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
-            <Label
-              text={[d()?.checks, d()?.decision, d()?.mergeable].filter(Boolean).join("  ·  ")}
-              strong
-            />
-            <Each of={d()?.checksList}>
-              {(c) => (
-                <View style={{ ...row, ...rule, paddingBottom: 10 }}>
-                  <Label text={c().name} fill />
-                  <Pill text={c().state} tone={checkTone(c().state)} />
-                  <If when={c().url?.startsWith("https://github.com/")}>
-                    <Button small label="Details ↗" on={() => s.open(c().url!)} />
-                  </If>
-                </View>
-              )}
+        <If when={d()}>
+          <If when={s.tab() === "Code"}>
+            <Files s={s} />
+          </If>
+          <If when={s.tab() === "Changes" && s.diffReady()}>
+            <Each of={[d()?.head]}>{() => <Changes s={s} />}</Each>
+          </If>
+          <If when={s.tab() === "Review"}>
+            <Review s={s} />
+          </If>
+          <If when={s.tab() === "Timeline" || s.tab() === "Commits"}>
+            <Each of={[d()?.head]}>
+              {() => <Commits s={s} timeline={s.tab() === "Timeline"} newest={newest()} />}
             </Each>
-          </Scroll>
+          </If>
+          <If when={s.tab() === "Artifacts"}>
+            <Each of={[d()?.head]}>{() => <Artifacts s={s} />}</Each>
+          </If>
         </If>
       </View>
       <Each of={s.preview() ? [s.preview()!.uid] : []}>{() => <Confirm s={s} />}</Each>

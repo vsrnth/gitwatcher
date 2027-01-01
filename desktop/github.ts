@@ -1,6 +1,14 @@
 import { commitRequest } from "./suggestion"
 import { platform, run, spawn } from "process"
-import { type Item, type Job, type Feedback, type Detail, type Metadata, validRepo } from "./model"
+import {
+  type Item,
+  type Job,
+  type Feedback,
+  type Detail,
+  type PullCommit,
+  type Metadata,
+  validRepo,
+} from "./model"
 
 const candidates =
   platform === "linux"
@@ -253,6 +261,12 @@ export async function load(i: Item) {
     commits: [],
     files: [],
     count: p.changed_files,
+    additions: p.additions,
+    deletions: p.deletions,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+    mergedAt: p.merged_at || undefined,
+    closedAt: p.closed_at || undefined,
     checksList: [],
     warning: "",
   }
@@ -295,17 +309,92 @@ export async function load(i: Item) {
   }
   return { detail, events }
 }
-export async function changes(i: Item, head: string) {
+export async function changes(i: Item, head: string, loaded?: PullCommit[]) {
   const pr = "repos/" + i.repo + "/pulls/" + i.number
   const files = await pages(pr + "/files")
-  const commits = (await pages(pr + "/commits")).map((c) => ({
-    sha: c.sha,
-    title: c.commit.message.split("\n")[0],
-    url: c.html_url,
-  }))
-  if ((await api(pr)).data.head.sha !== head)
-    throw Error("New commits arrived. Refresh before reviewing.")
-  return { files, commits }
+  if (loaded?.length) {
+    await verifyHead(pr, head)
+    return { files, commits: loaded }
+  }
+  return { files, commits: await pullCommits(i, head) }
+}
+
+async function verifyHead(pr: string, head: string) {
+  if ((await api(pr)).data.head.sha !== head) throw Error("New commits arrived. Refresh before reviewing.")
+}
+
+export async function pullCommits(
+  i: Pick<Item, "repo" | "number">,
+  head: string,
+  query = graph,
+): Promise<PullCommit[]> {
+  const pr = "repos/" + i.repo + "/pulls/" + i.number
+  // GraphQL includes per-commit totals without one request per commit.
+  const commits: PullCommit[] = []
+  const [owner, repo] = i.repo.split("/")
+  let cursor: string | null = null
+  do {
+    const result: any = await query(
+      `query($owner:String!,$repo:String!,$n:Int!,$cursor:String){
+      repository(owner:$owner,name:$repo){pullRequest(number:$n){
+        headRefOid commits(first:100,after:$cursor){pageInfo{hasNextPage endCursor}
+        nodes{commit{oid messageHeadline url committedDate additions deletions author{user{login} name}}}}
+      }}}`,
+      { owner, repo, n: i.number, cursor },
+    ).catch(() => null)
+    if (!result?.repository?.pullRequest) {
+      // Keep basic diffs available when the GraphQL endpoint is unavailable.
+      const fallback = (await pages(pr + "/commits")).map((c) => ({
+        sha: c.sha,
+        title: c.commit.message.split("\n")[0],
+        url: c.html_url,
+        author: c.author?.login || c.commit.author?.name,
+        time: c.commit.committer?.date,
+      }))
+      await verifyHead(pr, head)
+      return fallback
+    }
+    const pull = result.repository.pullRequest
+    if (pull.headRefOid !== head) throw Error("New commits arrived. Refresh before reviewing.")
+    for (const { commit: c } of pull.commits.nodes)
+      commits.push({
+        sha: c.oid,
+        title: c.messageHeadline,
+        url: c.url,
+        time: c.committedDate,
+        author: c.author?.user?.login || c.author?.name,
+        additions: c.additions,
+        deletions: c.deletions,
+      })
+    cursor = pull.commits.pageInfo.hasNextPage ? pull.commits.pageInfo.endCursor : null
+  } while (cursor)
+  return commits
+}
+
+export type Artifact = { name: string; size: number; expired: boolean; url: string }
+
+export async function artifacts(
+  repo: string,
+  head: string,
+  cancelled: () => boolean,
+  request = pages,
+): Promise<Artifact[]> {
+  const path = "repos/" + repo + "/actions/runs"
+  const runs = await request(path + "?head_sha=" + encodeURIComponent(head), "workflow_runs")
+  const result: Artifact[] = []
+  for (const run of runs) {
+    if (cancelled()) break
+    if (run.head_sha !== head) continue
+    const files = await request(path + "/" + run.id + "/artifacts", "artifacts")
+    for (const f of files)
+      result.push({
+        name: f.name,
+        size: f.size_in_bytes,
+        expired: f.expired,
+        url: "https://github.com/" + repo + "/actions/runs/" + run.id + "/artifacts/" + f.id,
+      })
+  }
+  return result
 }
 export const mergeActions = ["Merge", "Rebase", "Squash"]
 export const reviewActions = ["Approve", "Request changes", "Submit review"]
