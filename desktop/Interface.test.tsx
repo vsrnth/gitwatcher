@@ -418,6 +418,44 @@ test("switching panes at 200 percent zoom preserves the editor and returns to th
 
 const zoomed = { width: 320, height: 680, uiScale: 2 }
 
+test("settings section navigation keeps the current rule draft at minimum size and 200% zoom", async () => {
+  const app = await open("./Demo.tsx", { ...zoomed, platform: "macos" })
+  await app.press("Folders")
+  await app.press("Settings")
+  const jump = async (section: string) => {
+    expect(app.layout("Jump to section")?.clipped).toBe(false)
+    await app.press("Jump to section")
+    await app.chooseMenuItem(section)
+    await app.waitUntil(() => app.layout("text:" + section)?.clipped === false)
+  }
+  await jump("Inbox groups")
+  await app.press("New comments")
+  await jump("Shortcuts")
+  await jump("Appearance")
+  expect(app.layout("System")?.clipped).toBe(false)
+  expect(app.layout("Back")?.clipped).toBe(false)
+  expect(app.value("id:group-name")).toBe("Feedback")
+  expect(app.value("id:rule")).toBe("new:comment")
+})
+
+test("settings adapt to the reader width and keep preference state when resized", async () => {
+  const app = await open("./Demo.tsx", desktop)
+  await app.press("Settings")
+  await app.press("Include bot comments")
+  await app.press("Include my issues")
+  await app.setViewport(320, 680)
+  expect(app.accessibility("Include bot comments")?.pressed).toBe("false")
+  expect(app.accessibility("Include my issues")?.pressed).toBe("true")
+  const system = app.layout("System")!
+  const dark = app.layout("Dark")!
+  expect(system.y).toBe(dark.y)
+  expect(dark.x + dark.width <= 320).toBe(true)
+  const name = app.layout("id:group-name")!
+  const filter = app.layout("id:rule")!
+  expect(name.y + name.height <= filter.y).toBe(true)
+  expect(filter.x + filter.width <= 320).toBe(true)
+})
+
 test("repository results remain reachable below wrapped filters at minimum size and 200% zoom", async () => {
   const app = await open("./Demo.tsx", zoomed)
   await app.press("Folders")

@@ -1,8 +1,6 @@
-import { Rules } from "./Rules"
+import { Settings } from "./Settings"
 import { Repos } from "./Repos"
-import { Application } from "nsh/desktop"
 import {
-  platform,
   Image,
   View,
   Scroll,
@@ -63,142 +61,12 @@ const folderHints: Record<string, string> = {
   Done: "Select Done on a conversation to move it here.",
   Hidden: "Hide an inbox group in Settings to move its items here.",
 }
-function settingsChange(s: Store, fn: () => void) {
-  fn()
-  s.touch()
-}
 function hintsFor(bindings: Record<string, string>) {
   return Object.entries(bindings)
     .map(([keys, label]) => keymap.label(keys) + "  " + label)
     .join("     ")
 }
 
-function Settings(props: { s: Store }) {
-  const s = props.s
-  const b = s.box
-  return (
-    <Scroll
-      scrollbar={scrollbar("Scroll settings")}
-      style={{ flex: 1 }}
-      contentStyle={{ padding: 24, gap: 16 }}
-    >
-      <View style={row}>
-        <Label text="Settings" fill strong size={21} />
-        <Button label="Back" on={() => s.panel.set("")} />
-      </View>
-      <View style={wrap}>
-        <Label text="Appearance" strong size={16} />
-        <Each of={["system", "light", "dark"] as const}>
-          {(mode) => (
-            <Button
-              label={mode()[0].toUpperCase() + mode().slice(1)}
-              active={s.appearance() === mode()}
-              on={() => s.chooseAppearance(mode())}
-            />
-          )}
-        </Each>
-      </View>
-      <Label text="Notification settings" strong size={16} />
-      <View style={wrap}>
-        <Button
-          active={b().alerts}
-          label="Show notification banners"
-          on={s.enable}
-        />
-        <Button
-          active={b().previews}
-          label="Show private previews"
-          on={() => settingsChange(s, () => (b().previews = !b().previews))}
-        />
-        <Button
-          active={s.launch()}
-          label="Launch at login"
-          on={s.startup}
-        />
-      </View>
-      <Label
-        text="Previews include private repository names and feedback on the lock screen. Leave them off for generic alerts."
-        color={colors().muted}
-      />
-      <View style={wrap}>
-        <Button
-          label={b().paused > s.now() ? "Resume alerts" : "Pause alerts for 1h"}
-          on={() =>
-            settingsChange(s, () => (b().paused = b().paused > s.now() ? 0 : Date.now() + 3600000))
-          }
-        />
-        <Button
-          label={b().bots ? "Ignore new bot comments" : "Include bot comments"}
-          on={() => settingsChange(s, () => (b().bots = !b().bots))}
-        />
-        <Button
-          label="GitHub preferences ↗"
-          on={() => s.open("https://github.com/settings/notifications")}
-        />
-      </View>
-      <Rules s={s} />
-      <Label text="Watched repositories" size={16} strong />
-      <Label
-        text="Enter owner/repo in search to watch its open PRs in gitwatcher. Use a PR or issue link to watch one conversation."
-        color={colors().muted}
-      />
-      <Each of={b().repos}>
-        {(r, k) => (
-          <View style={row}>
-            <Label fill text={r()} />
-            <Button
-              label="Stop watching"
-              on={() => settingsChange(s, () => b().repos.splice(k(), 1))}
-            />
-          </View>
-        )}
-      </Each>
-      <Label text="Shortcuts" size={16} strong />
-      <Label
-        text={hintsFor({
-          "mod+j": "Next",
-          "mod+k": "Previous",
-          "mod+r": "Refresh",
-          "mod+shift+d": "Done",
-        })}
-      />
-      <Label
-        text={hintsFor({
-          "mod+1": "Summary or discussion",
-          "mod+2": "Open diff",
-          "mod+3": "Review",
-          "mod+4": "Manage",
-        })}
-      />
-      <Label
-        color={colors().muted}
-        text={
-          "PR metadata, feedback, read history, drafts and the outbox are stored on this device under your GitHub user ID. Full diff snapshots are opt-in. Closing the window keeps syncing. Quit with " +
-          keymap.label("mod+q") +
-          "."
-        }
-      />
-      <If when={platform.os === "linux"}>
-        <View style={row}>
-          <Label
-            fill
-            color={colors().muted}
-            text="If your desktop has no tray icon, launch gitwatcher again to reopen the inbox."
-          />
-          <Button label="Quit gitwatcher" on={() => Application.quit()} />
-        </View>
-      </If>
-      <If when={s.box().alerts}>
-        <View style={row}>
-          <Button label="Send a test notification" on={() => s.testBanner()} />
-        </View>
-      </If>
-      <If when={s.issue()}>
-        <Label text={s.issue()} color={colors().danger} />
-      </If>
-    </Scroll>
-  )
-}
 function Outbox(props: { s: Store }) {
   const s = props.s
   const retry = signal(""),
