@@ -45,10 +45,8 @@ function App() {
         {
           label: "Open inbox",
           onSelect: () => {
-            s.panel.set("")
-            s.folder.set("Inbox")
+            s.inbox()
             s.query.set("")
-            s.pane.set("List")
             show()
           },
         },

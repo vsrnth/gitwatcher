@@ -5,6 +5,7 @@ import { colors } from "./ui"
 // optional second path keeps interior details legible against an active fill.
 const circle = "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0Z"
 const icons = {
+  Preview: ["M2 2.5h12v11H2Z", "M7 2.5v11"],
   Inbox: ["M1.5 9 4 3h8l2.5 6v4h-13Z", "M1.5 9H6l1 1.5h2L10 9h4.5"],
   Comments: ["M4 2.5h8q2 0 2 2v5q0 2-2 2H7L3 14v-2.7q-1-.5-1-1.8v-5q0-2 2-2Z", "M5 6h6M5 8.5h4"],
   Mentions: ["M11.5 13A6.2 6.2 0 1 1 14 8c0 4-4 4-4 1V5.5M10 8a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0"],
@@ -28,6 +29,10 @@ const icons = {
     "M6.7 1h2.6l.5 1.8 1.5.9 1.8-.5 1.3 2.3-1.3 1.3v2.4l1.3 1.3-1.3 2.3-1.8-.5-1.5.9-.5 1.8H6.7l-.5-1.8-1.5-.9-1.8.5-1.3-2.3 1.3-1.3V6.8L1.6 5.5l1.3-2.3 1.8.5 1.5-.9Z",
     "M10.3 8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0",
   ],
+  Trash: ["M2 4h12M6 4V2h4v2M3.5 4v9q0 1 1 1h7q1 0 1-1V4M6.5 7v4M9.5 7v4"],
+  Organization: ["M1.5 14V7h4V2h6v5h3v7h-13ZM5.5 7v7M11.5 7v7M8 5h1M8 8h1M8 11h1"],
+  Chevron: ["m4 6 4 4 4-4"],
+  Arrow: ["M2 8h12M9 3l5 5-5 5"],
   Group: ["M1.5 3h5l1.5 2h6.5v8h-13Z"],
   "Search results": ["M11.5 6.5a5 5 0 1 1-10 0 5 5 0 1 1 10 0M10 10l4.5 4.5"],
   Open: ["M3 8h10M8 3v10"],

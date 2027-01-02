@@ -1,4 +1,5 @@
 import { test, open, expect } from "nsh/test"
+import { choose } from "./testMenu"
 test("review feedback", async () => {
   const app = await open("./Demo.tsx", { width: 1260, height: 800 })
   await app.waitFor("Summary")
@@ -101,18 +102,22 @@ test("open and manage a private issue", async () => {
   await app.waitFor("Simulated · Close issue")
 })
 test("group, collapse, hide and restore pending feedback", async () => {
-  const app = await open("./Demo.tsx", { width: 1260, height: 900 })
+  const app = await open("./Demo.tsx", { platform: "macos", width: 1260, height: 900 })
   await app.press("Settings")
-  await app.press("New comments")
+  await app.press("New group")
+  await app.type("id:group-name", "Feedback")
+  await app.press("Create group")
   await app.press("Add rule")
+  await choose(app, "Add condition", "New comments")
+  await app.press("Save rule")
   await app.press("▾ Feedback")
   await app.press("▸ Feedback")
-  await app.press("Hide")
+  await choose(app, "Manage group Feedback", "Hide")
   await app.waitFor("0 items")
   await app.press("Hidden")
   await app.waitFor("6 items")
   await app.press("Settings")
-  await app.press("Unhide")
+  await choose(app, "Manage group Feedback", "Unhide")
   await app.waitFor("0 items")
 })
 test("edit and move a draft before review", async () => {

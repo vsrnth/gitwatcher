@@ -151,7 +151,17 @@ test("stale commits, changed accounts and newer thread activity prevent writes",
   expect(writes).toEqual(["repos/octo/project/issues/3/comments"])
 })
 
-import { badgeCount, shouldAlert, belongs, matchesRule, groupFor } from "./model"
+import {
+  badgeCount,
+  shouldAlert,
+  belongs,
+  matchesRule,
+  groupFor,
+  groupCounts,
+  migrateInbox,
+  HIDDEN,
+  OTHER,
+} from "./model"
 import { suggestion, commitRequest } from "./suggestion"
 test("group order and per-group delivery are independent of read state", () => {
   const b = fresh(),
@@ -162,14 +172,20 @@ test("group order and per-group delivery are independent of read state", () => {
   i.unread = true
   b.alerts = true
   b.groups = [
-    { name: "Direct", pattern: "org:octo type:pr new:mention,review_requested", count: false },
-    { name: "Rest", pattern: "*", hidden: true },
+    { id: "direct", name: "Direct", count: false },
+    { id: "rest", name: "Rest", hidden: true },
+  ]
+  b.rules = [
+    { id: "1", target: "direct", pattern: "org:octo type:pr new:mention,review_requested" },
+    { id: "2", target: "rest", pattern: "*" },
   ]
   expect(matchesRule(i, "state:open author:maya")).toBe(true)
   expect(groupFor(b, i)?.name).toBe("Direct")
   expect(badgeCount(b, t)).toBe(0)
   expect(shouldAlert(b, i, t)).toBe(true)
   b.groups.reverse()
+  expect(groupFor(b, i)?.name).toBe("Direct")
+  b.rules.reverse()
   expect(belongs(b, i, "Inbox", t)).toBe(false)
   expect(belongs(b, i, "Hidden", t)).toBe(true)
   expect(shouldAlert(b, i, t)).toBe(false)
@@ -275,4 +291,309 @@ test("stack auto-merge verifies every reviewed head before dispatch", async () =
   }
   await expect(execute(i, j, 7, mock)).rejects.toThrow()
   expect(writes).toBe(0)
+})
+
+test("inbox migration preserves early wildcards and promotes only the last catch-all", () => {
+  const { rules, fallback, groups, ...legacy } = fresh()
+  const config = {
+    ...legacy,
+    otherCollapsed: true,
+    groups: [
+      { name: "Quiet", pattern: "*", notify: false, count: false, collapsed: true },
+      { name: "Priority", pattern: 'org:octo label:"needs review"' },
+      { name: "Rest", pattern: " * ", hidden: true },
+    ],
+  }
+  const b = migrateInbox(config)
+  const i = ensure(b, repo, 1)
+  i.unread = true
+  i.meta = { labels: ["needs review"], assignees: [], milestone: null }
+  expect(b.rules.length).toBe(2)
+  expect(b.rules[1].pattern).toBe(config.groups[1].pattern)
+  expect(groupFor(b, i)).toMatchObject({
+    name: "Quiet",
+    collapsed: true,
+    notify: false,
+    count: false,
+  })
+  expect(b.otherCollapsed).toBe(true)
+  b.rules.shift()
+  expect(groupFor(b, i)?.name).toBe("Priority")
+  b.rules.shift()
+  expect(belongs(b, i, "Hidden", t)).toBe(true)
+  expect(migrateInbox(JSON.parse(JSON.stringify(b)))).toEqual(b)
+  expect(migrateInbox({ ...legacy, groups: config.groups.slice(1, 2) }).fallback).toBe(OTHER)
+})
+
+test("several rules share a renamed destination and Hidden never consumes feedback", () => {
+  const b = fresh()
+  b.alerts = true
+  b.groups = [{ id: "important", name: "Direct" }]
+  b.rules = [
+    { id: "a", pattern: "is:review_requested", target: "important" },
+    { id: "b", pattern: "type:issue label:bug", target: "important" },
+    { id: "c", pattern: "org:octo", target: HIDDEN },
+  ]
+  b.fallback = HIDDEN
+  const pr = ensure(b, repo, 1)
+  pr.requested = true
+  pr.unread = true
+  const issue = ensure(b, repo, 2, "Issue")
+  issue.meta = { labels: ["bug"], assignees: [], milestone: null }
+  issue.pending = ["1", "2"]
+  const other = ensure(b, "test/other", 3)
+  other.unread = true
+  b.groups[0].name = "Act now"
+  expect(matchesRule(pr, "new:review_requested")).toBe(false)
+  expect(belongs(b, pr, "• important", t)).toBe(true)
+  expect(belongs(b, issue, "• important", t)).toBe(true)
+  expect(groupCounts(b, t).get("important")).toBe(2)
+  expect(badgeCount(b, t)).toBe(3)
+  expect(shouldAlert(b, other, t)).toBe(false)
+  expect(belongs(b, other, "Hidden", t)).toBe(true)
+  b.rules.reverse()
+  expect(badgeCount(b, t)).toBe(0)
+  expect(groupCounts(b, t).get(HIDDEN)).toBe(3)
+  b.fallback = OTHER
+  expect(belongs(b, other, "Inbox", t)).toBe(true)
+  expect(issue.pending).toEqual(["1", "2"])
+})
+
+test("review status, observed pings, new pings and latest reason have distinct lifetimes", () => {
+  const b = fresh()
+  const notify = (reason: string, offset: number) =>
+    absorb(b, {
+      id: "1",
+      repository: { full_name: repo },
+      subject: { type: "PullRequest", url: "pulls/3", title: "Review" },
+      updated_at: new Date(t + offset).toISOString(),
+      reason,
+      unread: true,
+    })!
+  const i = notify("review_requested", 0)
+  expect(matchesRule(i, "is:review_requested")).toBe(true)
+  const stamp = i.notified
+  notify("mention", 1)
+  acknowledge(i, [], stamp)
+  expect(matchesRule(i, "since:review_requested since:mention")).toBe(true)
+  expect(matchesRule(i, "new:review_requested")).toBe(false)
+  expect(matchesRule(i, "reason:mention")).toBe(true)
+  i.requested = true
+  acknowledge(i)
+  notify("mention", 1)
+  expect(matchesRule(i, "since:review_requested,mention")).toBe(false)
+  expect(matchesRule(i, "ping:review_requested ping:mention")).toBe(true)
+  expect(matchesRule(i, "is:review_requested")).toBe(true)
+  i.requested = false
+  ingest(
+    i,
+    [{ ...first, time: new Date(i.lastDone! + 1).toISOString() }],
+    "alex",
+    true,
+    i.lastDone! + 1,
+  )
+  expect(matchesRule(i, "is:review_requested")).toBe(false)
+  expect(matchesRule(i, "new:comment")).toBe(true)
+  expect(matchesRule(i, "since:review_requested")).toBe(false)
+})
+
+import { presetRouting } from "./inboxPresets"
+import { reconcileRequests, observePing } from "./model"
+
+test("developer inbox routes feedback across repos without counting my own comments or routine updates", () => {
+  const b = fresh()
+  b.viewer = "Alex"
+  b.alerts = true
+  Object.assign(b, presetRouting(b, "developer"))
+  const mine = ensure(b, "work/web", 41)
+  mine.author = "alex"
+  mine.unread = true
+  const other = ensure(b, "other/cli", 41)
+  other.mine = true
+  const issue = ensure(b, "work/web", 42, "Issue")
+  issue.mine = true
+  const teammate = ensure(b, "other/cli", 52)
+  const self = { ...first, id: "self", who: "alex" }
+  const bot = { ...first, id: "bot", who: "lint[bot]" }
+  ingest(mine, [self, bot], "alex", false, t)
+  mine.ping = "comment"
+  expect(groupFor(b, mine)?.name).toBe("Can wait")
+  expect(shouldAlert(b, mine, t)).toBe(false)
+  expect(badgeCount(b, t)).toBe(0)
+  ingest(mine, [first, self, bot], "alex", false, t)
+  ingest(other, [{...first, kind: "Changes requested"}], "alex", false, t)
+  ingest(issue, [first], "alex", false, t)
+  ingest(teammate, [first], "alex", false, t)
+  observePing(mine, "mention", true)
+  expect(groupFor(b, mine)?.name).toBe("My PR feedback")
+  expect(groupFor(b, other)?.name).toBe("My PR feedback")
+  expect(groupFor(b, teammate)?.name).toBe("Can wait")
+  expect(groupFor(b, issue)?.name).toBe("Can wait")
+  observePing(issue, "mention", true)
+  expect(groupFor(b, issue)?.name).toBe("Mentions")
+  expect(shouldAlert(b, other, t)).toBe(true)
+  expect(badgeCount(b, t)).toBe(3)
+  acknowledge(mine)
+  expect(belongs(b, mine, "Inbox", t)).toBe(false)
+  ingest(mine, [first, { ...first, id: "reply", kind: "Reply" }], "alex", false, t+10)
+  expect(groupFor(b, mine)?.name).toBe("My PR feedback")
+  expect(mine.pending).toEqual(["reply"])
+})
+
+test("a new review on a tracked PR resurfaces once, including after a second request", () => {
+  const b = fresh()
+  Object.assign(b, presetRouting(b, "developer"))
+  const pr = ensure(b, "work/core", 17)
+  const changed = new Set<string>()
+  const requests = new Set([pr.key])
+  reconcileRequests(b, new Set(), changed)
+  acknowledge(pr)
+  reconcileRequests(b, requests, changed)
+  expect(changed.has(pr.key)).toBe(true)
+  expect(belongs(b, pr, "Inbox", t)).toBe(true)
+  observePing(pr, "mention", true)
+  expect(groupFor(b, pr)?.name).toBe("Needs my review")
+  acknowledge(pr)
+  changed.clear()
+  reconcileRequests(b, requests, changed)
+  expect(changed.size).toBe(0)
+  expect(belongs(b, pr, "Inbox", t)).toBe(false)
+  reconcileRequests(b, new Set(), changed)
+  reconcileRequests(b, requests, changed)
+  expect(belongs(b, pr, "Inbox", t)).toBe(true)
+  expect(matchesRule(pr, "since:review_requested")).toBe(true)
+})
+
+test("organization rules follow actions, respect exclusions and preserve custom fallback", () => {
+  const b = fresh()
+  Object.assign(b, presetRouting(b, "developer"))
+  Object.assign(b, presetRouting(b, "organizations", "work", "oss"))
+  const pr = ensure(b, "oss/project", 17)
+  expect(groupFor(b, pr)?.name).toBe("OSS")
+  pr.requested = true
+  expect(groupFor(b, pr)?.name).toBe("Needs my review")
+  expect(groupFor(b, ensure(b, "elsewhere/tools", 1))?.name).toBe("Can wait")
+  b.rules.unshift({ id: "hide", target: HIDDEN, pattern: "repo:work/private" })
+  const again = presetRouting(b, "developer")
+  expect(again.rules).toEqual(b.rules)
+  expect(again.groups).toEqual(b.groups)
+  expect(again.fallback).toBe(b.fallback)
+})
+
+test("adding developer rules to the review preset keeps review requests ahead of mentions", () => {
+  const b = fresh()
+  Object.assign(b, presetRouting(b, "review"))
+  const review = b.rules[0]
+  Object.assign(b, presetRouting(b, "developer"))
+  const i = ensure(b, "work/core", 31)
+  i.requested = true
+  observePing(i, "mention", true)
+  expect(groupFor(b, i)?.id).toBe(review.target)
+  expect(b.rules.length).toBe(3)
+})
+
+import { markSeen, toggleLater, reconcileHidden, updateHead } from "./model"
+
+test("seeing the last reply clears its badge but keeps my PR in the same group until Done", () => {
+  const b = fresh()
+  Object.assign(b, presetRouting(b, "developer"))
+  const i = ensure(b, repo, 1)
+  i.mine = true
+  i.remoteUnread = i.unread = true
+  ingest(i, [first], "alex", false, t)
+  markSeen(i, first.id)
+  expect(badgeCount(b, t)).toBe(0)
+  expect(inFolder(i, "Comments")).toBe(false)
+  expect(inFolder(i, "Inbox")).toBe(true)
+  expect(groupFor(b, i)?.name).toBe("My PR feedback")
+  toggleLater(i)
+  expect(i.later).toBe(true)
+  expect(badgeCount(b, t)).toBe(0)
+  ingest(i, [first], "alex", false, t + 1)
+  expect(i.later).toBe(true)
+  ingest(i, [first, { ...first, id: "self", who: "alex" }], "alex", false, t + 2)
+  expect(i.later).toBe(true)
+  acknowledge(i)
+  expect(i.remoteUnread).toBe(true)
+  expect(inFolder(i, "Done")).toBe(true)
+  expect(inFolder(i, "Inbox")).toBe(false)
+  expect(matchesRule(i, "has:feedback")).toBe(false)
+  ingest(i, [first, { ...first, id: "new" }], "alex", false, t + 3)
+  expect(belongs(b, i, "Inbox", t)).toBe(true)
+  expect(badgeCount(b, t)).toBe(1)
+})
+
+test("Hidden expires from the date hidden and restarts only on fresh activity or rerouting", () => {
+  const b = fresh()
+  const i = ensure(b, repo, 1)
+  const passive = ensure(b, repo, 2)
+  i.updated = new Date(0).toISOString()
+  i.unread = i.remoteUnread = true
+  i.note = "unfinished"
+  b.fallback = HIDDEN
+  const week = 7 * 86400000
+  reconcileHidden(b, t)
+  reconcileHidden(b, t + week - 1)
+  expect(belongs(b, passive, "Hidden", t)).toBe(false)
+  expect(belongs(b, i, "Hidden", t + week - 1)).toBe(true)
+  expect(belongs(b, i, "Hidden", t + week)).toBe(false)
+  expect(i.remoteUnread).toBe(true)
+  expect(i.note).toBe("unfinished")
+  expect(belongs(b, i, "Done", t + week)).toBe(false)
+  expect(belongs(b, i, "All activity", t + week)).toBe(true)
+  ingest(i, [{ ...first, time: new Date(t + week).toISOString() }], "alex", true, t + week)
+  reconcileHidden(b, t + week)
+  expect(belongs(b, i, "Hidden", t + week)).toBe(true)
+  expect(belongs(b, i, "Inbox", t + week)).toBe(false)
+  b.fallback = OTHER
+  reconcileHidden(b, t + week)
+  expect(i.hiddenAt).toBe(undefined)
+  expect(belongs(b, i, "Inbox", t + week)).toBe(true)
+})
+
+test("opening an updated diff cannot swallow a push before the next background sync", () => {
+  const i = item()
+  updateHead(i, "old")
+  acknowledge(i)
+  expect(updateHead(i, "new")).toBe(true)
+  expect(inFolder(i, "Inbox")).toBe(true)
+  toggleLater(i)
+  expect(updateHead(i, "new")).toBe(false)
+  expect(i.later).toBe(true)
+  expect(updateHead(i, "newer")).toBe(true)
+  expect(i.later).toBe(false)
+})
+
+test("the Requires me preset ignores a stale notification reason but catches a fresh mention", () => {
+  const b = fresh()
+  Object.assign(b, presetRouting(b, "pings"))
+  const notify = (reason: string, offset: number) =>
+    absorb(b, {
+      id: "1",
+      repository: { full_name: repo },
+      subject: { type: "PullRequest", url: "pulls/3", title: "Review" },
+      updated_at: new Date(t + offset).toISOString(),
+      reason,
+      unread: true,
+    })!
+  const i = notify("mention", 0)
+  expect(groupFor(b, i)?.name).toBe("Requires me")
+  ingest(i, [first], "alex", false, t)
+  acknowledge(i)
+  notify("mention", 1)
+  const noise = { ...first, id: "other", body: "> @alex\n @alex-2 dev@alex.org `@alex` @alex/team" }
+  ingest(i, [first, noise], "alex", false, t + 1)
+  expect(groupFor(b, i)?.name).toBe("Can wait")
+  expect(matchesRule(i, "ping:mention")).toBe(true)
+  expect(matchesRule(i, "since:mention")).toBe(false)
+  ingest(i, [first, noise, { ...first, id: "ask", body: "Thanks, @Alex!" }], "alex", false, t + 2)
+  expect(groupFor(b, i)?.name).toBe("Requires me")
+  notify("review_requested", 3)
+  acknowledge(i)
+  i.requested = false
+  notify("review_requested", 4)
+  expect(groupFor(b, i)?.name).toBe("Can wait")
+  expect(matchesRule(i, "is:review_requested")).toBe(false)
+  reconcileRequests(b, new Set([i.key]), new Set())
+  expect(groupFor(b, i)?.name).toBe("Requires me")
 })
