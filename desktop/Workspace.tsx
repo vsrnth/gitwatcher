@@ -19,6 +19,7 @@ import { actionLabel } from "./copy"
 import { countText } from "./countText"
 import {
   colors,
+  Theme,
   Button,
   Label,
   Field,
@@ -119,7 +120,7 @@ function Outbox(props: { s: Store }) {
                   <View style={{ gap: 4, padding: 10, backgroundColor: colors().pale }}>
                     <Label
                       code
-                      color={colors().accent}
+                      color={colors().fileLink}
                       text={
                         draft().path +
                         " · " +
@@ -328,7 +329,7 @@ function Entry(p: { s: Store; item: Item }) {
         cursor: "pointer",
         backgroundColor: s.selection() === i().key ? colors().rowSelected : colors().surface,
         borderStartWidth: 3,
-        borderStartColor: s.selection() === i().key ? colors().accent : "transparent",
+        borderStartColor: s.selection() === i().key ? colors().selectionIndicator : "transparent",
       }}
     >
       <View style={row}>
@@ -380,6 +381,13 @@ function Entry(p: { s: Store; item: Item }) {
   )
 }
 export function Workspace(props: { s: Store }) {
+  return (
+    <Theme.Provider value={props.s.theme}>
+      <WorkspaceContent s={props.s} />
+    </Theme.Provider>
+  )
+}
+function WorkspaceContent(props: { s: Store }) {
   const s = props.s
   const scale = () => Math.max(1, fontScale())
   const compact = computed(() => windowSize().width < 1050 * scale())

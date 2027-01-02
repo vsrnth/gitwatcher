@@ -1,6 +1,9 @@
+import type { ThemeName } from "./colors"
+
 // Send the resolved appearance because WebKit's system preference can differ from NSH's.
 export type ReviewPage = {
   scheme: "light" | "dark"
+  theme: ThemeName
   files: {
     path: string
     status: string

@@ -59,7 +59,7 @@ export function FolderIcon(p: { name: IconName; active?: boolean; label?: string
         ctx.stroke(path)
         if (detail) {
           ctx.lineWidth = 1.5
-          ctx.strokeStyle = filled ? colors().onFill : color
+          ctx.strokeStyle = filled ? colors().onAccent : color
           ctx.stroke(new Path2D(detail))
         }
       }}

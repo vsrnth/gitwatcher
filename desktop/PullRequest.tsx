@@ -106,7 +106,7 @@ export function Hint(p: { text: string; end?: boolean }) {
       align={p.end ? "end" : "center"}
       style={{ backgroundColor: colors().ink, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 }}
     >
-      <Label text={p.text} color={colors().onFill} />
+      <Label text={p.text} color={colors().onInverse} />
     </Tooltip>
   )
 }
@@ -686,7 +686,7 @@ export function Files(p: { s: Store }) {
                   }
                 />
               </View>
-              <Label fill text={f().filename} />
+              <Label fill color={colors().fileName} text={f().filename} />
             </View>
             <View style={{ ...wrap, marginStart: "auto", maxWidth: "100%" }}>
               <Stats additions={f().additions} deletions={f().deletions} />
@@ -716,7 +716,7 @@ export function Files(p: { s: Store }) {
                   }}
                 >
                   <If when={viewed(f())}>
-                    <Label strong size={12} text="✓" color={colors().onFill} />
+                    <Label strong size={12} text="✓" color={colors().onAccent} />
                   </If>
                 </View>
                 <Label text="Viewed" size={12} color={colors().muted} />

@@ -1,19 +1,20 @@
-import { Canvas, computed, fontScale, keymap, platform, Scroll, signal, Text, View } from "nsh"
+import { Canvas, colorScheme, computed, fontScale, keymap, platform, Scroll, signal, Text, View } from "nsh"
 import { MenuButton } from "nsh/base"
 import { Application } from "nsh/desktop"
 import type { JSX, ViewRef } from "nsh/types"
-import { palettes } from "./colors"
+import { themes, themeNames, type ThemeName } from "./colors"
 import { countText } from "./countText"
 import { Rules } from "./Rules"
 import type { Store } from "./store"
 import { Button, colors, focusRing, Label, row, rule, scrollbar, wrap } from "./ui"
 
-const themeWidth = 78
-const themeGap = 10
-const themes = ["system", "light", "dark"] as const
+const previewWidth = 78
+const previewGap = 10
+const appearanceModes = ["system", "light", "dark"] as const
 
 const sections = {
   appearance: "Appearance",
+  theme: "Theme",
   notifications: "Notification settings",
   inbox: "Inbox preferences",
   groups: "Inbox groups",
@@ -63,12 +64,13 @@ function Preference(p: { label: string; detail?: string; active: boolean; on: ()
 }
 
 // Draw the same miniature workspace in both palettes, split down the middle for System.
-function ThemePreview(p: { mode: (typeof themes)[number] }) {
+function ThemePreview(p: { mode: (typeof appearanceModes)[number]; theme: ThemeName }) {
   return (
     <Canvas
       accessible={false}
       style={{ height: 60, borderRadius: 5, overflow: "hidden" }}
       draw={(ctx, { width, height }) => {
+        const palettes = themes[p.theme]
         function paint(c: typeof palettes.light) {
           const sidebar = Math.round(width * 0.29)
           const list = Math.round(width * 0.32)
@@ -106,7 +108,7 @@ function ThemePreview(p: { mode: (typeof themes)[number] }) {
           ctx.clip()
           paint(palettes.dark)
         } else {
-          paint(p.mode === "light" ? palettes.light : palettes.dark)
+          paint(palettes[p.mode])
         }
       }}
     />
@@ -115,8 +117,8 @@ function ThemePreview(p: { mode: (typeof themes)[number] }) {
 
 function Appearance(p: { s: Store; compact: boolean }) {
   return (
-    <View style={{ ...wrap, gap: themeGap, alignItems: "stretch" }}>
-      <Each of={themes}>
+    <View style={{ ...wrap, gap: previewGap, alignItems: "stretch" }}>
+      <Each of={appearanceModes}>
         {(mode) => {
           const selected = () => p.s.appearance() === mode()
           const label = mode()[0].toUpperCase() + mode().slice(1)
@@ -129,7 +131,7 @@ function Appearance(p: { s: Store; compact: boolean }) {
               onPress={() => p.s.chooseAppearance(mode())}
               style={{
                 flex: 1,
-                minWidth: p.compact ? "100%" : themeWidth * fontScale(),
+                minWidth: p.compact ? "100%" : previewWidth * fontScale(),
                 maxWidth: "100%",
                 cursor: "pointer",
                 borderRadius: 12,
@@ -144,7 +146,7 @@ function Appearance(p: { s: Store; compact: boolean }) {
               focusVisibleStyle={{ ...focusRing(), outlineOffset: 2 }}
             >
               <If when={!p.compact}>
-                <ThemePreview mode={mode()} />
+                <ThemePreview mode={mode()} theme={p.s.theme()} />
               </If>
               <Text
                 style={{
@@ -162,6 +164,48 @@ function Appearance(p: { s: Store; compact: boolean }) {
           )
         }}
       </Each>
+    </View>
+  )
+}
+
+function ThemeOption(p: { s: Store; name: ThemeName }) {
+  const sample = () => themes[p.name][colorScheme()]
+  const selected = () => p.s.theme() === p.name
+  const size = () => 18 * Math.max(1, fontScale())
+  return (
+    <View
+      role="button"
+      focusable
+      accessibilityLabel={p.name}
+      accessibilityState={{ pressed: selected() }}
+      focusVisibleStyle={focusRing()}
+      hoverStyle={{ backgroundColor: colors().hover }}
+      onPress={() => p.s.chooseTheme(p.name)}
+      style={{
+        ...row,
+        gap: 6,
+        cursor: "pointer",
+        backgroundColor: selected() ? colors().soft : colors().pale,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 6,
+      }}
+    >
+      <View
+        style={{
+          width: size(),
+          height: size(),
+          borderRadius: size() / 2,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: sample().accentFill,
+        }}
+      >
+        <If when={selected()}>
+          <Label text="✓" size={12} strong color={sample().onFill} />
+        </If>
+      </View>
+      <Label text={p.name} size={12} strong color={selected() ? colors().accent : colors().ink} />
     </View>
   )
 }
@@ -249,7 +293,7 @@ export function Settings(p: { s: Store }) {
   const inset = () => (width() < 480 ? 16 : 24)
   const compact = () =>
     Math.min(width(), maxWidth) - 2 * inset() <
-    themes.length * themeWidth * fontScale() + (themes.length - 1) * themeGap
+    appearanceModes.length * previewWidth * fontScale() + (appearanceModes.length - 1) * previewGap
   const column = () =>
     ({
       width: "100%",
@@ -353,6 +397,13 @@ export function Settings(p: { s: Store }) {
           </If>
           <Section id="appearance">
             <Appearance s={s} compact={compact()} />
+          </Section>
+          <Section id="theme">
+            <View style={wrap}>
+              <Each of={themeNames}>
+                {(name) => <ThemeOption s={s} name={name()} />}
+              </Each>
+            </View>
           </Section>
           <Section id="notifications">
             <Preference label="Show notification banners" active={b().alerts} on={s.enable} />
