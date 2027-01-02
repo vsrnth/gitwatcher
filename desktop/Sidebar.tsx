@@ -8,12 +8,12 @@ import { countText } from "./countText"
 import icon from "./Icon.svg"
 
 const sections = [
-  { title: "", folders: ["Inbox", "Comments", "Mentions", "Review requests", "GitHub unread"] },
+  { title: "", folders: ["Inbox", "Done", "Hidden", "Comments", "Mentions", "Review requests"] },
   {
     title: "My work",
     folders: ["My pull requests", "My issues", "Watching", "Saved", "Later", "Snoozed"],
   },
-  { title: "Activity", folders: ["Done", "Muted", "Hidden", "All activity"] },
+  { title: "Activity", folders: ["GitHub unread", "Muted", "All activity"] },
 ] as const
 const panels = [
   { label: "Repositories", panel: "Repos" },
@@ -125,7 +125,7 @@ function Utilities(p: { s: Store }) {
             label={item().label}
             disabled={item().label === "Repositories" && !s.login()}
             count={item().label === "Outbox" ? s.box().jobs.length : undefined}
-            active={s.panel() === item().panel}
+            active={s.panel() === item().panel || (item().panel === "Settings" && s.panel() === "Inbox settings")}
             on={() => s.panel.set(item().panel)}
           />
         )}
@@ -188,7 +188,7 @@ export function Sidebar(p: {
 }) {
   const s = p.s
   const groups = computed(() => s.box().groups.filter((g) => !g.hidden))
-  const current = computed(() => (panels.some((item) => item.panel === s.panel()) ? "" : s.folder()))
+  const current = computed(() => (s.panel() === "Inbox settings" || panels.some((item) => item.panel === s.panel()) ? "" : s.folder()))
   // Let the whole footer scroll when pinning it would crowd out the folders.
   const pin = () => windowSize().height >= 500 * scale() && !tight()
   return (
@@ -271,8 +271,8 @@ export function Sidebar(p: {
               <NavRow
                 icon="Group"
                 label={g().name}
-                active={current() === "• " + g().name}
-                on={() => p.go("• " + g().name)}
+                active={current() === "• " + g().id}
+                on={() => p.go("• " + g().id)}
               />
             )}
           </Each>

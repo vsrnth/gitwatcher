@@ -277,7 +277,12 @@ const shortcuts = [
   ["Next", "mod+j"],
   ["Previous", "mod+k"],
   ["Refresh", "mod+r"],
-  ["Done", "mod+shift+d"],
+  ["Done", "shift+d"],
+  ["Later", "shift+l"],
+  ["Show or hide preview", "s"],
+  ["Keep tab", "enter"],
+  ["Next new feedback", "n"],
+  ["Previous new feedback", "p"],
   ["Summary or discussion", "mod+1"],
   ["Open diff", "mod+2"],
   ["Review", "mod+3"],
@@ -290,7 +295,7 @@ export function Settings(p: { s: Store }) {
   const paused = () => b().paused > s.now()
   const width = signal(0)
   const maxWidth = 780
-  const inset = () => (width() < 480 ? 16 : 24)
+  const inset = () => (width() < 240 ? 8 : width() < 480 ? 16 : 24)
   const compact = () =>
     Math.min(width(), maxWidth) - 2 * inset() <
     appearanceModes.length * previewWidth * fontScale() + (appearanceModes.length - 1) * previewGap
@@ -307,15 +312,18 @@ export function Settings(p: { s: Store }) {
       <View
         ref={(node) => {
           anchors[p.id] = node
+          if (p.id === "inbox" && s.panel() === "Inbox settings") node.reveal({ animated: false })
         }}
         style={{ paddingTop: 20, gap: 9 }}
       >
-        <View role="header">
-          <Label text={sections[p.id]} size={15} strong />
-        </View>
+        <If when={p.id !== "groups"}>
+          <View role="header">
+            <Label text={sections[p.id]} size={15} strong />
+          </View>
+        </If>
         <View
           style={
-            p.id === "appearance"
+            p.id === "appearance" || p.id === "groups"
               ? {}
               : {
                   backgroundColor: colors().surface,
@@ -431,6 +439,12 @@ export function Settings(p: { s: Store }) {
             </View>
           </Section>
           <Section id="inbox">
+            <View style={{ padding: 8 }}>
+              <Label
+                color={colors().muted}
+                text="Enable GitHub web notifications for the activity you want here. Watch participating conversations and mentions for everyday work. Use All Activity for repositories you manage."
+              />
+            </View>
             <Preference
               label="Include my PRs"
               detail="Show your open pull requests even without feedback."
@@ -452,9 +466,7 @@ export function Settings(p: { s: Store }) {
             />
           </Section>
           <Section id="groups">
-            <View style={{ padding: 8 }}>
-              <Rules s={s} />
-            </View>
+            <Rules s={s} />
           </Section>
           <Section id="repositories">
             <View style={{ padding: 8, gap: 12 }}>

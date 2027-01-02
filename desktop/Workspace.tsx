@@ -14,6 +14,7 @@ import {
   fontScale,
 } from "nsh"
 import { editor, type Store } from "./store"
+import { Hint } from "./PullRequest"
 import { Reader } from "./Review"
 import { actionLabel } from "./copy"
 import { countText } from "./countText"
@@ -39,9 +40,12 @@ import {
   parseItemLink,
   count,
   hasNew,
+  toggleLater,
   match,
   belongs,
   groupFor,
+  groupName,
+  OTHER,
   age,
   acknowledge,
 } from "./model"
@@ -60,7 +64,7 @@ const folderHints: Record<string, string> = {
   Snoozed: "Choose a snooze duration in Manage to pause a conversation.",
   Muted: "Mute a conversation in Manage to silence its alerts.",
   Done: "Select Done on a conversation to move it here.",
-  Hidden: "Hide an inbox group in Settings to move its items here.",
+  Hidden: "Hidden items stay here for seven days after hiding or new activity.",
 }
 function hintsFor(bindings: Record<string, string>) {
   return Object.entries(bindings)
@@ -340,6 +344,16 @@ function Entry(p: { s: Store; item: Item }) {
           size={12}
           text={i().repo + (i().number ? "  #" + i().number : "")}
         />
+        <If when={i().sinceDone?.some((kind) => kind === "mention" || kind === "team_mention")}>
+          <View tooltip={<Hint text="Mention since Done" />}>
+            <FolderIcon name="Mentions" active label="Mention since Done" />
+          </View>
+        </If>
+        <If when={i().sinceDone?.includes("review_requested")}>
+          <View tooltip={<Hint text="Review requested since Done" />}>
+            <FolderIcon name="Review requests" active label="Review requested since Done" />
+          </View>
+        </If>
         <If when={i().saved}>
           <FolderIcon name="Saved" active label="Saved conversation" />
         </If>
@@ -357,7 +371,9 @@ function Entry(p: { s: Store; item: Item }) {
       <View style={row}>
         <Label fill strong={hasNew(i())} text={i().title} lines={2} size={14} />
         <If when={hasNew(i())}>
-          <Pill text={String(count(i()))} />
+          <View tooltip={<Hint text={i().pending.length ? "Unseen feedback" : "New activity"} />}>
+            <Pill text={String(count(i()))} />
+          </View>
         </If>
       </View>
       <Label
@@ -391,16 +407,29 @@ function WorkspaceContent(props: { s: Store }) {
   const s = props.s
   const scale = () => Math.max(1, fontScale())
   const compact = computed(() => windowSize().width < 1050 * scale())
-  const visible = (pane: "Folders" | "List" | "Reader") => !compact() || s.pane() === pane
-  const canAct = () => visible("Reader") && !s.panel()
+  const listOnly = () => !compact() && s.hidePreview() && !s.panel()
+  const visible = (pane: "Folders" | "List" | "Reader") =>
+    compact() ? s.pane() === pane : pane !== "Reader" || !listOnly()
+  const canAct = () => !s.panel() && (visible("Reader") ||
+    (visible("List") && display().some((d) => d.item?.key === s.selection())))
+  function togglePreview() {
+    if (s.panel() || (!visible("List") && !visible("Reader"))) return
+    if (compact()) s.pane.set(visible("Reader") ? "List" : "Reader")
+    else s.hidePreview.set(!s.hidePreview())
+  }
   effect(() => {
-    if (s.panel()) s.pane.set("Reader")
+    if (s.panel()) {
+      s.hidePreview.set(false)
+      s.pane.set("Reader")
+    }
   })
   const all = computed(() =>
     Object.values(s.box().items)
       .filter((i) => i.type !== "Repository")
       .sort((a, b) => b.updated.localeCompare(a.updated)),
   )
+  const folderTitle = () =>
+    s.folder().startsWith("• ") ? groupName(s.box(), s.folder().slice(2)) : s.folder()
   const rows = computed(() =>
     all()
       .filter(
@@ -413,7 +442,7 @@ function WorkspaceContent(props: { s: Store }) {
       .sort((a, b) => Number(!!a.later) - Number(!!b.later))
       .map((i) => ({ ...i })),
   )
-  type Display = { item?: Item; key: string; name?: string; size?: number; collapsed?: boolean }
+  type Display = { item?: Item; key: string; group?: string; size?: number; collapsed?: boolean }
   const display = computed(() => {
     const data: Display[] = [],
       b = s.box()
@@ -421,23 +450,23 @@ function WorkspaceContent(props: { s: Store }) {
       return rows().map((item): Display => ({ item, key: item.key }))
     const buckets = new Map<string, Item[]>()
     for (const i of rows()) {
-      const name = groupFor(b, i)?.name || ""
-      if (!buckets.has(name)) buckets.set(name, [])
-      buckets.get(name)!.push(i)
+      const id = groupFor(b, i)?.id ?? OTHER
+      if (!buckets.has(id)) buckets.set(id, [])
+      buckets.get(id)!.push(i)
     }
-    for (const name of [...new Set([...b.groups.map((g) => g.name), ""])]) {
-      const items = buckets.get(name)
+    for (const id of [...b.groups.map((g) => g.id), OTHER]) {
+      const items = buckets.get(id)
       if (!items) continue
       const collapsed =
-        b.groups.find((g) => g.name === name)?.collapsed || (!name && b.otherCollapsed)
-      data.push({ key: "group:" + name, name, size: items.length, collapsed })
+        id === OTHER ? b.otherCollapsed : b.groups.find((g) => g.id === id)?.collapsed
+      data.push({ key: "group:" + id, group: id, size: items.length, collapsed })
       if (!collapsed) for (const item of items) data.push({ item, key: item.key })
     }
     return data
   })
-  function collapse(name: string) {
+  function collapse(id: string) {
     const b = s.box(),
-      g = b.groups.find((g) => g.name === name)
+      g = b.groups.find((g) => g.id === id)
     if (g) g.collapsed = !g.collapsed
     else b.otherCollapsed = !b.otherCollapsed
     s.touch()
@@ -445,14 +474,14 @@ function WorkspaceContent(props: { s: Store }) {
   type BatchAction = "Done locally" | "Read on GitHub" | "Done on GitHub"
   function snapshot(action: BatchAction, group?: string) {
     const targets = rows()
-      .filter((i) => group === undefined || (groupFor(s.box(), i)?.name || "") === group)
+      .filter((i) => group === undefined || (groupFor(s.box(), i)?.id ?? OTHER) === group)
       .filter(
         (i) =>
           action === "Done locally" || (!!i.tid && (action !== "Read on GitHub" || i.remoteUnread)),
       )
       .map((i) => ({ key: i.key, tid: i.tid, stamp: i.notified, snapshot: [...i.pending] }))
     const scope =
-      (group === undefined ? s.folder() : group || "Other") +
+      (group === undefined ? folderTitle() : groupName(s.box(), group)) +
       (s.query() ? " · “" + s.query() + "”" : "")
     return { action, group, scope, targets }
   }
@@ -520,15 +549,25 @@ function WorkspaceContent(props: { s: Store }) {
   }
   let listRef: import("nsh/types").ListRef | undefined
   function step(k: number) {
+    if (s.panel()) return
     const list = display().flatMap((d) => (d.item ? [d.item] : []))
     if (!list.length) return
     const n = list.findIndex((i) => i.key === s.selection())
     const index = n < 0 ? 0 : (n + k + list.length) % list.length
-    s.select(s.box().items[list[index].key])
+    s.select(s.box().items[list[index].key], true, true)
     listRef?.scrollToIndex({
       index: display().findIndex((d) => d.key === list[index].key),
       viewPosition: 0.5,
     })
+  }
+  function finish() {
+    const item = s.picked()
+    if (!item || !canAct() || s.preview()) return
+    if (s.box().syncDone && item.tid) {
+      s.hidePreview.set(false)
+      s.pane.set("Reader")
+    }
+    s.done(item)
   }
   const shortcuts: Record<string, () => void> = {
     "mod+[": () => s.goHistory(-1),
@@ -536,14 +575,13 @@ function WorkspaceContent(props: { s: Store }) {
     "mod+j": () => step(1),
     "mod+k": () => step(-1),
     "mod+r": () => s.sync(true),
-    "mod+shift+d": () => {
-      if (s.picked() && canAct()) s.done(s.picked())
-    },
+    "mod+shift+d": finish,
   }
   ;["Discussion", "Changes", "Review", "Manage"].forEach(
     (t, k) =>
       (shortcuts["mod+" + (k + 1)] = () => {
         if (s.picked() && !s.panel() && (s.detail() || k === 0 || k === 3)) {
+          s.hidePreview.set(false)
           s.pane.set("Reader")
           s.switchTab(t)
         }
@@ -563,7 +601,7 @@ function WorkspaceContent(props: { s: Store }) {
       "mod+shift+t": s.restoreReview,
       "ctrl+tab": () => {
         const list = s.tabs()
-        if (list.length) s.switchReview(list[(list.indexOf(s.selection()) + 1) % list.length])
+        if (list.length) s.switchReview(list[(list.indexOf(s.activeReview()) + 1) % list.length])
       },
     }),
   )
@@ -571,19 +609,22 @@ function WorkspaceContent(props: { s: Store }) {
     keymap.bind(
       {
         "/": () => hints.set(!hints()),
+        s: togglePreview,
+        enter: () => {
+          if (canAct()) s.keep()
+        },
         j: () => step(1),
         k: () => step(-1),
-        "shift+d": () => {
-          if (s.picked() && canAct()) s.done(s.picked())
-        },
+        "shift+d": finish,
         c: () => {
-          if (s.detail() && !s.panel()) {
-            s.pane.set("Reader")
+          if (s.picked()?.type === "PullRequest" && canAct()) {
+            s.keep()
             s.switchTab("Changes")
           }
         },
         d: () => {
-          if (s.picked() && !s.panel()) {
+          if (s.picked() && canAct()) {
+            s.hidePreview.set(false)
             s.pane.set("Reader")
             s.switchTab("Discussion")
           }
@@ -591,9 +632,7 @@ function WorkspaceContent(props: { s: Store }) {
         "shift+l": () => {
           const i = s.picked()
           if (i && canAct()) {
-            i.later = !i.later
-            i.unread = true
-            i.done = false
+            toggleLater(i)
             s.touch()
           }
         },
@@ -629,6 +668,10 @@ function WorkspaceContent(props: { s: Store }) {
         <View style={{ padding: 10, backgroundColor: colors().soft }}>
           <Label
             text={hintsFor({
+              s: "Toggle preview",
+              n: "Next new",
+              p: "Previous new",
+              enter: "Open tab",
               j: "Next",
               k: "Previous",
               d: "Summary or discussion",
@@ -657,7 +700,8 @@ function WorkspaceContent(props: { s: Store }) {
           style={{
             flexDirection: "column",
             display: visible("List") ? "flex" : "none",
-            width: compact() ? "100%" : 323 * scale(),
+            width: compact() ? "100%" : listOnly() ? undefined : 323 * scale(),
+            flex: listOnly() ? 1 : undefined,
             borderEndWidth: 1,
             borderEndColor: colors().edge,
           }}
@@ -669,7 +713,7 @@ function WorkspaceContent(props: { s: Store }) {
             scrollbar={scrollbar("Scroll list controls")}
           >
             <View style={wrap}>
-              <Label grow text={s.folder()} strong size={18} />
+              <Label grow text={folderTitle()} strong size={18} />
               <View style={{ ...wrap, maxWidth: "100%" }}>
                 <Button label="New issue" on={() => s.panel.set("Create issue")} />
                 <Button label="New PR" primary={compact() && !batch()} on={() => s.panel.set("Create")} />
@@ -701,6 +745,20 @@ function WorkspaceContent(props: { s: Store }) {
                     size={12}
                   />
                   <View style={{ ...wrap, maxWidth: "100%" }}>
+                    <If when={!compact() && !s.panel()}>
+                      <View
+                        role="button"
+                        focusable
+                        accessibilityLabel={listOnly() ? "Show preview" : "Hide preview"}
+                        tooltip={<Hint text={listOnly() ? "Show preview (S)" : "Hide preview (S)"} />}
+                        style={{ padding: 5, borderRadius: 5, cursor: "pointer" }}
+                        focusVisibleStyle={focusRing()}
+                        hoverStyle={{ backgroundColor: colors().hover }}
+                        onPress={togglePreview}
+                      >
+                        <FolderIcon name="Preview" active={!listOnly()} />
+                      </View>
+                    </If>
                     <If when={rows().some((i) => i.tid && i.remoteUnread)}>
                       <Button
                         small
@@ -768,13 +826,17 @@ function WorkspaceContent(props: { s: Store }) {
                       <View style={{ flexShrink: 1 }}>
                         <Button
                           small
-                          label={(d().collapsed ? "▸ " : "▾ ") + (d().name || "Other")}
-                          on={() => collapse(d().name || "")}
+                          label={(d().collapsed ? "▸ " : "▾ ") + groupName(s.box(), d().group!)}
+                          on={() => collapse(d().group!)}
                         />
                       </View>
                       <Label text={String(d().size)} color={colors().muted} />
                     </View>
-                    <Button small label="Done group" on={() => prepare("Done locally", d().name)} />
+                    <Button
+                      small
+                      label="Done group"
+                      on={() => prepare("Done locally", d().group)}
+                    />
                   </View>
                 }
               >
@@ -792,7 +854,7 @@ function WorkspaceContent(props: { s: Store }) {
               }}
             >
               <If when={s.query()}>
-                <Label strong text={`No matches for “${s.query()}” in ${s.folder()}.`} />
+                <Label strong text={`No matches for “${s.query()}” in ${folderTitle()}.`} />
                 <Button label="Clear filter" on={() => s.query.set("")} />
               </If>
               <If when={!s.query() && s.folder() === "Search results"}>
@@ -800,7 +862,7 @@ function WorkspaceContent(props: { s: Store }) {
                 <Button label="Back to Inbox" on={() => go("Inbox")} />
               </If>
               <If when={!s.query() && s.folder() !== "Search results"}>
-                <Label strong text={s.busy() || `No items in ${s.folder()}.`} />
+                <Label strong text={s.busy() || `No items in ${folderTitle()}.`} />
                 <If when={!s.busy() && folderHints[s.folder()]}>
                   <Label text={folderHints[s.folder()]} color={colors().muted} />
                   <Button label="View all activity" on={() => go("All activity")} />
@@ -821,13 +883,21 @@ function WorkspaceContent(props: { s: Store }) {
               style={{ height: 40 * scale(), flexShrink: 0, ...rule() }}
               contentStyle={{ ...row, paddingHorizontal: 12 }}
             >
+              <Button
+                id="inbox-tab"
+                small
+                kind="tab"
+                active={!s.activeReview() && !s.panel()}
+                label="Inbox"
+                on={s.inbox}
+              />
               <Each of={s.tabs()}>
                 {(key) => (
                   <View style={{ ...row, gap: 0 }}>
                     <Button
                       small
                       kind="tab"
-                      active={s.selection() === key()}
+                      active={s.activeReview() === key() && !s.panel()}
                       label={key().split("/").at(-1) || key()}
                       on={() => s.switchReview(key())}
                     />
@@ -841,6 +911,7 @@ function WorkspaceContent(props: { s: Store }) {
             <Scroll style={{ flex: 1 }} contentStyle={{ ...pad, gap: 12 }}>
               <View style={row}>
                 <Label fill strong text="Open in gitwatcher" size={18} />
+                <Button label="Inbox settings" on={() => s.panel.set("Inbox settings")} />
                 <Button label="Back" on={() => s.panel.set("")} />
               </View>
               <View style={row}>
@@ -872,7 +943,7 @@ function WorkspaceContent(props: { s: Store }) {
           <If when={s.panel() === "Repos"}>
             <Repos s={s} />
           </If>
-          <If when={s.panel() === "Settings"}>
+          <If when={s.panel() === "Settings" || s.panel() === "Inbox settings"}>
             <Settings s={s} />
           </If>
           <If when={s.panel() === "Outbox"}>

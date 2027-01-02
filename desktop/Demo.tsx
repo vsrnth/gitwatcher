@@ -2,7 +2,7 @@ import { mount } from "nsh"
 import { Window } from "nsh/desktop"
 import { createStore } from "./store"
 import { Workspace } from "./Workspace"
-import { ensure, ingest } from "./model"
+import { ensure, ingest, observePing } from "./model"
 function Demo() {
   const s = createStore(true)
   s.login.set("alex")
@@ -24,6 +24,7 @@ function Demo() {
     i.tid = "7" + k
     i.remoteUnread = true
     i.reason = k === 2 ? "mention" : "author"
+    if (k === 2) observePing(i, "mention", true)
     i.saved = k === 2
     i.updated = iso(5 + k * 13)
     i.state = k === 2 ? "merged" : "open"

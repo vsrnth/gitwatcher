@@ -7,6 +7,11 @@ import {
   ensure,
   ingest,
   absorb,
+  migrateInbox,
+  reconcileRequests,
+  reconcileHidden,
+  updateHead,
+  belongs,
   badgeCount,
   shouldAlert,
   acknowledge,
@@ -61,28 +66,52 @@ export function createStore(demo = false, gh = github) {
   const total = () => badgeCount(box(), now())
   // Keep open review locations in memory. Never serialize an unfinished
   // editor or confirmation into a background command.
-  const tabs = signal<string[]>([]),
+  const hidePreview = signal(false),
+    activeReview = signal(""),
+    tabs = signal<string[]>([]),
     closed = signal<string[]>([])
   const tabState = new Map<string, { tab: string; file: number }>()
   const editors = new Map<string, string>()
   function keep() {
-    if (!picked()) return
+    if (!picked() || panel()) return
+    hidePreview.set(false)
+    pane.set("Reader")
+    activeReview.set(selection())
     if (!tabs().includes(selection())) tabs.set([...tabs(), selection()])
   }
   function switchReview(key: string) {
     const item = box().items[key]
     if (!item) return
+    if (activeReview() === key && !panel() && !hidePreview()) return
     const state = tabState.get(key)
     select(item)
+    activeReview.set(key)
     if (state) {
       file.set(state.file)
       switchTab(state.tab)
     }
   }
+  function inbox() {
+    if (activeReview()) tabState.set(activeReview(), { tab: tab(), file: file() })
+    activeReview.set("")
+    panel.set("")
+    if (folder() !== "Inbox") query.set("")
+    folder.set("Inbox")
+    pane.set("List")
+    preview.set(null)
+    if (picked() && !belongs(box(), picked(), "Inbox", now())) {
+      loadingVersion++
+      loading.set("")
+      selection.set("")
+    }
+    switchTab("Discussion")
+  }
   function closeReview(key: string) {
     closed.set([...closed(), key].slice(-20))
     tabs.set(tabs().filter((k) => k !== key))
-    if (selection() === key && tabs().length) switchReview(tabs().at(-1)!)
+    if (activeReview() !== key) return
+    if (tabs().length) switchReview(tabs().at(-1)!)
+    else inbox()
   }
   function restoreReview() {
     const key = closed().at(-1)
@@ -149,6 +178,7 @@ export function createStore(demo = false, gh = github) {
     return write
   }
   function touch() {
+    reconcileHidden(box(), Date.now())
     box.set(box())
     clearTimeout(timer)
     if (!demo)
@@ -159,6 +189,8 @@ export function createStore(demo = false, gh = github) {
   function reset() {
     editors.clear()
     pane.set("Reader")
+    hidePreview.set(false)
+    activeReview.set("")
     tabs.set([])
     closed.set([])
     tabState.clear()
@@ -197,7 +229,9 @@ export function createStore(demo = false, gh = github) {
     const dir = process.platform === "linux" ? process.dataDir + "/accounts" : process.dataDir
     if (!(await exists(dir))) await mkdir(dir, { recursive: true, mode: 0o700 })
     const dest = dir + "/github-" + Number(user.id) + ".json"
-    const b: Box = (await exists(dest)) ? JSON.parse(await readFile(dest, "utf8")) : fresh()
+    const b: Box = (await exists(dest))
+      ? migrateInbox(JSON.parse(await readFile(dest, "utf8")))
+      : fresh()
     for (const job of b.jobs) {
       if (!job.status) job.status = "Interrupted. Verify on GitHub before retrying."
       if (job.status === "New activity arrived. Refresh before clearing it.") {
@@ -209,6 +243,8 @@ export function createStore(demo = false, gh = github) {
     account = user.id
     login.set(user.login)
     pane.set("List")
+    b.viewer = user.login
+    reconcileHidden(b, Date.now())
     box.set(b)
   }
   async function banner(i: Item, events: Feedback[]) {
@@ -232,12 +268,10 @@ export function createStore(demo = false, gh = github) {
       issue.set("Notification delivery failed. Check your desktop notification settings.")
     }
   }
-  function applySearch(b: Box, rows: any[], kind?: "mine" | "requested" | "issues") {
+  function applySearch(b: Box, rows: any[], kind?: "mine" | "issues", requests?: Set<string>) {
     if (kind)
       for (const i of Object.values(b.items)) {
-        if (kind === "requested") {
-          if (i.type === "PullRequest") i.requested = false
-        } else if ((kind === "issues") === (i.type === "Issue")) i.mine = false
+        if ((kind === "issues") === (i.type === "Issue")) i.mine = false
       }
     for (const p of rows) {
       const repo = p.repository_url.split("/repos/")[1]
@@ -249,17 +283,16 @@ export function createStore(demo = false, gh = github) {
       if (!p.pull_request) i.description = p.body || ""
       if (
         fresh &&
-        ((kind === "mine" && b.ownPRs) || (kind === "issues" && b.ownIssues) || kind === "requested")
+        ((kind === "mine" && b.ownPRs) || (kind === "issues" && b.ownIssues))
       ) {
         i.unread = true
-        if (kind === "requested") i.ping = "review_requested"
       }
       i.title = p.title
       i.author = p.user?.login
       i.state = p.pull_request?.merged_at ? "merged" : p.state
       if (p.updated_at > i.updated) i.updated = p.updated_at
-      if (kind === "issues" || kind === "mine") i.mine = true
-      else if (kind) i.requested = true
+      if (kind) i.mine = true
+      requests?.add(i.key)
     }
   }
   async function sync(force = false) {
@@ -309,7 +342,9 @@ export function createStore(demo = false, gh = github) {
         busy.set("Finding pull requests")
         try {
           applySearch(b, await gh.search("is:open author:@me"), "mine")
-          applySearch(b, await gh.search("is:open review-requested:@me"), "requested")
+          const requests = new Set<string>()
+          applySearch(b, await gh.search("is:open review-requested:@me"), undefined, requests)
+          reconcileRequests(b, requests, changed)
           applySearch(b, await gh.search("is:issue is:open author:@me"), "issues")
           for (const repo of b.repos) applySearch(b, await gh.search("is:open repo:" + repo))
           b.lastSearch = start
@@ -354,8 +389,9 @@ export function createStore(demo = false, gh = github) {
             i.type === "PullRequest" &&
             prefetched < 2 &&
             (!i.cached || (!!i.updated && Date.parse(i.updated) > (i.cachedAt || 0)))
-          const needsContext = b.groups.some((g) =>
-            /(?:^|\s)(?:author|label|review|reviewer|state):/.test(g.pattern),
+          const needsContext = b.rules.some(({ pattern }) =>
+            /(?:^|\s)(?:author|label|review|reviewer|state):/.test(pattern) ||
+            (i.type === "PullRequest" && !i.mine && !i.author && pattern.includes("is:my_pr")),
           )
           const loaded =
             i.type === "PullRequest" && (preload || needsContext || !!i.seenHead)
@@ -372,13 +408,8 @@ export function createStore(demo = false, gh = github) {
           i.retryAt = undefined
           if (loaded) {
             const d = loaded.detail
-            if (i.seenHead && d.head !== i.seenHead && i.head !== d.head) {
-              i.unread = true
-              i.done = false
-              i.later = false
-              changed.add(i.key)
-            }
-            i.head = d.head
+            if (updateHead(i, d.head)) changed.add(i.key)
+            i.author = d.author
             i.reviewers = d.reviewers
             i.decision = d.decision
             i.state = d.state
@@ -463,7 +494,7 @@ export function createStore(demo = false, gh = github) {
         i.reviewers = d.reviewers
         i.decision = d.decision
         i.draft = d.draft
-        i.head = d.head
+        updateHead(i, d.head)
         i.title = d.title
         i.author = d.author
         i.state = d.state
@@ -497,8 +528,10 @@ export function createStore(demo = false, gh = github) {
       }
     }
   }
-  function select(i: Item, record = true) {
-    if (picked()) tabState.set(selection(), { tab: tab(), file: file() })
+  function select(i: Item, record = true, preserveLayout = false) {
+    if (activeReview()) tabState.set(activeReview(), { tab: tab(), file: file() })
+    activeReview.set("")
+    if (!preserveLayout) hidePreview.set(false)
     if (record && history()[position()] !== i.key) {
       history.set([...history().slice(0, position() + 1), i.key].slice(-40))
       position.set(history().length - 1)
@@ -875,6 +908,9 @@ export function createStore(demo = false, gh = github) {
     enable,
     testBanner,
     tabs,
+    activeReview,
+    inbox,
+    hidePreview,
     keep,
     closeReview,
     switchReview,

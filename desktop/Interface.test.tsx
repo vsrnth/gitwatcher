@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test"
+import { choose } from "./testMenu"
 import { ensure, type Detail } from "./model"
 import { createStore } from "./store"
 import { checkTone } from "./ui"
@@ -178,26 +179,29 @@ test("theme changes update the inbox and keep following the chosen appearance", 
 })
 
 test("settings show the enabled state and hidden rules retain their preferences through undo", async () => {
-  const app = await open("./Demo.tsx", desktop)
+  const app = await open("./Demo.tsx", { ...desktop, platform: "macos" })
   await app.press("Settings")
   await app.waitFor("Show notification banners")
   await app.waitFor("Launch at login")
   expect(app.accessibility("Show private previews")?.pressed).toBe("false")
   await app.press("Show private previews")
   expect(app.accessibility("Show private previews")?.pressed).toBe("true")
-  await app.press("New comments")
+  await app.press("New group")
+  await app.type("id:group-name", "Feedback")
+  await app.press("Create group")
   await app.press("Add rule")
-  await app.press("Notify")
-  await app.press("Hide")
-  await app.waitFor("Banners and badge counts are off while this group is hidden.")
-  expect(app.count("label:Count")).toBe(0)
-  await app.press("Remove rule")
+  await choose(app, "Add condition", "New comments")
+  await app.press("Save rule")
+  await app.press("Notify for Feedback")
+  await choose(app, "Manage group Feedback", "Hide")
+  expect(app.count("label:Count for Feedback")).toBe(0)
+  await choose(app, "Manage rule 1", "Remove rule")
   await app.waitFor("6 items")
   await app.press("Undo")
   await app.waitFor("0 items")
-  await app.press("Unhide")
-  expect(app.accessibility("Notify")?.pressed).toBe("false")
-  expect(app.accessibility("Count")?.pressed).toBe("true")
+  await choose(app, "Manage group Feedback", "Unhide")
+  expect(app.accessibility("Notify for Feedback")?.checked).toBe("false")
+  expect(app.accessibility("Count for Feedback")?.checked).toBe("true")
 })
 
 test("merge methods state the consequence before and during confirmation", async () => {
@@ -353,8 +357,9 @@ test("group validation stays with the name until corrected", async () => {
   const app = await open("./Demo.tsx", desktop)
   await app.press("Settings")
   for (let i = 0; i < 2; i++) {
-    await app.press("New comments")
-    await app.press("Add rule")
+    await app.press("New group")
+    await app.type("id:group-name", "Feedback")
+    if (!i) await app.press("Create group")
   }
   const error = "Choose a unique group name."
   await app.waitFor(error)
@@ -391,12 +396,13 @@ test("sidebar selection and counts follow the open folder or panel", async () =>
 })
 
 test("custom inbox groups stay visible after selection changes the label weight", async () => {
-  const app = await open("./Demo.tsx", { width: 1260, height: 800 })
+  const app = await open("./Demo.tsx", { platform: "macos", width: 1260, height: 800 })
   const name = "Infrastruktur und Bereitstellungsanfragen"
   await app.press("Settings")
+  await app.press("New group")
   await app.type("id:group-name", name)
-  await app.type("id:rule", "*")
-  await app.press("Add rule")
+  await app.press("Create group")
+  await choose(app, "Destination for all other items", name)
   await app.scroll("id:folders", 500)
   const group = "label:" + name + " group"
   await app.press(group)
@@ -461,7 +467,10 @@ test("settings section navigation keeps the current rule draft at minimum size a
     await app.waitUntil(() => app.layout("text:" + section)?.clipped === false)
   }
   await jump("Inbox groups")
-  await app.press("New comments")
+  await app.press("Add rule")
+  await choose(app, "Add condition", "New comments")
+  await app.press("Edit filter")
+  await app.waitFor("id:rule")
   await jump("Shortcuts")
   await jump("Theme")
   expect(app.layout("Classic")?.clipped).toBe(false)
@@ -470,7 +479,7 @@ test("settings section navigation keeps the current rule draft at minimum size a
   await jump("Appearance")
   expect(app.layout("System")?.clipped).toBe(false)
   expect(app.layout("Back")?.clipped).toBe(false)
-  expect(app.value("id:group-name")).toBe("Feedback")
+  await app.waitFor("Remove New comments")
   expect(app.value("id:rule")).toBe("new:comment")
 })
 
@@ -486,6 +495,9 @@ test("settings adapt to the reader width and keep preference state when resized"
   const dark = app.layout("Dark")!
   expect(system.y).toBe(dark.y)
   expect(dark.x + dark.width <= 320).toBe(true)
+  await app.press("New group")
+  await app.press("Add rule")
+  await app.press("Edit filter")
   const name = app.layout("id:group-name")!
   const filter = app.layout("id:rule")!
   expect(name.y + name.height <= filter.y).toBe(true)
@@ -513,11 +525,13 @@ test("full file retains a source viewport below wrapped controls at 200% zoom", 
 })
 
 test("long inbox group names share the row with a complete group action", async () => {
-  const app = await open("./Demo.tsx", desktop)
+  const app = await open("./Demo.tsx", { ...desktop, platform: "macos" })
   await app.press("Settings")
+  await app.press("New group")
   await app.type("id:group-name", "Infrastructure and deployment requests")
-  await app.type("id:rule", "*")
-  await app.press("Add rule")
+  await app.press("Create group")
+  await choose(app, "Destination for all other items", "Infrastructure and deployment requests")
+  await app.waitFor("▾ Infrastructure and deployment requests")
   const group = app.layout("▾ Infrastructure and deployment requests")!
   const action = app.layout("Done group")!
   expect(group.clipped).toBe(false)

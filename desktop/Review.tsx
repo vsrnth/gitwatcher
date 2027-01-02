@@ -14,7 +14,7 @@ import type { ReviewPage } from "./reviewPage"
 import { suggestion } from "./suggestion"
 import { Source, Commits } from "./Source"
 import { TextView } from "nsh/base"
-import { View, Scroll, signal, List, computed, fontScale, effect, colorScheme } from "nsh"
+import { View, Scroll, signal, List, computed, fontScale, effect, colorScheme, cleanup, keymap } from "nsh"
 import { type Store, editor, message } from "./store"
 import { actionLabel, confirmLabel } from "./copy"
 import { countText } from "./countText"
@@ -27,7 +27,9 @@ import {
   fileToken,
   age,
   acknowledge,
-  hasNew,
+  markSeen,
+  pendingTask,
+  toggleLater,
   active,
 } from "./model"
 import { api, reviewActions, mergeActions } from "./github"
@@ -280,6 +282,20 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
   const original = signal(""),
     focus = signal(""),
     preview = signal(false)
+  function moveFeedback(step: number) {
+    if (s.panel() || s.preview() || s.hidePreview() || s.pane() === "Folders") return
+    const ids = i().feedback.filter((e) => i().pending.includes(e.id)).map((e) => e.id)
+    if (!ids.length) return
+    if (!newest()) ids.reverse()
+    const n = ids.indexOf(focus())
+    const index = n < 0 ? (step > 0 ? 0 : ids.length - 1) : (n + step + ids.length) % ids.length
+    comments.set(true)
+    filters.set(true)
+    filter.set("New")
+    focus.set(ids[index])
+    commentsRef?.reveal({ animated: false })
+  }
+  cleanup(keymap.bind({ n: () => moveFeedback(1), p: () => moveFeedback(-1) }, { when: "notEditing" }))
   const events = () => {
     const matching = i().feedback.filter((e) =>
       focus()
@@ -371,20 +387,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                     <Button
                       small
                       label={step() === 1 ? "Next new" : "Previous"}
-                      on={() => {
-                        const ids = i()
-                          .feedback.filter((e) => i().pending.includes(e.id))
-                          .map((e) => e.id)
-                        if (!newest()) ids.reverse()
-                        if (!ids.length) return
-                        const n = ids.indexOf(focus())
-                        focus.set(
-                          ids[
-                            n < 0 ? (step() > 0 ? 0 : ids.length - 1) : (n + step() + ids.length) % ids.length
-                          ],
-                        )
-                        filter.set("New")
-                      }}
+                      on={() => moveFeedback(step())}
                     />
                   )}
                 </Each>
@@ -502,8 +505,7 @@ function Discussion(props: { s: Store; jump: Jump | null }) {
                       label="Seen"
                       on={() => {
                         focus.set("")
-                        i().pending = i().pending.filter((id) => id !== e().id)
-                        if (!i().pending.length) i().unread = false
+                        markSeen(i(), e().id)
                         s.touch()
                       }}
                     />
@@ -1435,10 +1437,10 @@ function Manage(props: { s: Store }) {
       <Label text="Local inbox" size={15} strong />
       <View style={wrap}>
         <Button
-          label={hasNew(i()) ? "Mark done locally" : "Mark unread"}
+          label={pendingTask(i()) ? "Mark done locally" : "Mark unread"}
           on={() =>
             local(() => {
-              if (hasNew(i())) acknowledge(i())
+              if (pendingTask(i())) acknowledge(i())
               else {
                 i().unread = true
                 i().done = false
@@ -1448,15 +1450,7 @@ function Manage(props: { s: Store }) {
         />
         <Button
           label={i().later ? "Move up" : "Later"}
-          on={() =>
-            local(() => {
-              i().later = !i().later
-              if (i().later) {
-                i().done = false
-                i().unread = true
-              }
-            })
-          }
+          on={() => local(() => toggleLater(i()))}
         />
         <Button
           label={i().saved ? "Unsave" : "Save"}

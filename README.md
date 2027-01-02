@@ -41,24 +41,52 @@ In narrow windows or at larger text sizes, switch between **Folders**, **List** 
 
 ## Catch comments before opening a PR
 
-1. In [GitHub notification settings](https://github.com/settings/notifications), enable delivery on GitHub for the activity you care about. Repository watch settings also affect delivery. gitwatcher checks conversations separately to catch replies even when you read the GitHub notification elsewhere.
+1. In [GitHub notification settings](https://github.com/settings/notifications), enable delivery on GitHub for the activity you care about. Use **Participating and @mentions** for most repositories. Choose **All Activity** for projects you triage. For path-specific reviews, ask the maintainers to include you or your team in CODEOWNERS. gitwatcher checks conversations separately to catch replies even when you read the GitHub notification elsewhere.
 2. In **Settings**, enable banners and send a test. Leave previews off to keep private text out of system notifications. Choose whether to include bot comments. Use **Include my PRs** and **Include my issues** to see open work even when nobody has replied.
-3. Open **Comments** for unseen feedback. Choose **Summary → Filter → New** on a PR or **Discussion → New** on an issue to move through replies and reviews. **Seen** acknowledges a single entry. **Done** records what you handled locally, and new feedback can bring the item back. Opening the PR alone leaves this queue intact.
-4. **Later** defers an item until new activity. **Save** bookmarks it independently. On a PR, find **Save**, **Keep tab** and **Manage** under **•••**. Use **Manage** to snooze for a fixed time, watch an item, mute it locally or change its GitHub subscription.
+3. Open **Comments** for unseen feedback. Choose **Summary → Filter → New** on a PR or **Discussion → New** on an issue to move through replies and reviews. **Seen** clears one comment from that queue. The PR stays in **Inbox** even after the last comment is Seen. Mark it **Done** when you have replied, submitted a review or decided it needs no action. A new reply can bring it back.
+4. **Later** moves an item to the bottom of its group until you move it up, finish it or get new activity. There is no timer. **Save** bookmarks it independently. On a PR, find **Save**, **Keep tab** and **Manage** under **•••**. Use **Manage** to snooze for a fixed time, watch an item, mute it locally or change its GitHub subscription.
 
 ### Sort and silence notifications
 
-Under **Settings → Inbox groups**, the first matching rule wins. Put specific rules first. Spaces combine conditions and commas offer alternatives. For example, try these in order.
+Press ⌘T and choose **Inbox settings**, or open **Settings** in the sidebar. Under **Inbox groups → Presets**, choose **Developer inbox**. Preview the group counts before applying. On a fresh setup, three rules work across every repository you follow.
 
-| Group | Rule |
+| Priority | Group | What goes here |
+| --- | --- | --- |
+| 1 | My PR feedback | Your PRs with comments, inline replies or reviews since Done. Your own comments are excluded. **Include bot comments** controls bot feedback. |
+| 2 | Needs my review | Inbox PRs with an outstanding request for your review, even when another notification comes in. |
+| 3 | Mentions | New mentions of you or your team since Done. |
+| Fallback | Can wait | Other activity stays visible without banners or badge counts. |
+
+Each conversation appears once. If someone mentions you in a comment on your PR, it goes to **My PR feedback**. Marking it **Done** clears the handled feedback. A new reply brings it back. **Review requests** in the sidebar also shows outstanding requests you have already marked Done. A request that disappears from a successful search and then returns can bring a PR back to the inbox.
+
+**Requires me** combines new mentions and review requests in one group and keeps other activity quiet on a fresh setup. **Work and OSS** uses two organization names and sends new mentions and review requests to **Requires me**. **Review requests only** separates requests from quieter activity. Adding a preset preserves your existing fallback and delivery preferences. Organization rules go below existing rules. If you already hide items with an explicit rule, presets append their new rules to preserve that priority. Review the order after applying.
+
+1. Choose **New group** to create a destination. Drag groups to change display order. Click the six dots for rename, hide and keyboard move options. The number beside a group counts active conversations. **Count** controls the badge, where two pending replies on one PR count twice. **Notify** allows banners when enabled in the app and OS.
+2. Choose **Add rule → Add condition**, select a destination, then **Save rule**. All conditions must match. Pick several repositories in one condition to match any of them. Several rules can send items to one group. The first matching rule wins. Put action rules above broad repository or organization rules. The editor previews how many items reach each rule.
+3. Use **+** to add a condition, **×** to remove one, or the trash icon to remove a row. Removing the last condition removes the rule. **Undo** restores the last removal. Reassign rules and the fallback before deleting a group.
+4. Choose **Hidden** as a destination to suppress banners and badge counts without marking items done. A pending item leaves **Hidden** after seven days without activity. Its local history and drafts remain in **All activity**. New activity restarts the seven days. Changing the destination or unhiding the group can bring the item back.
+
+Choose the scope that fits the job.
+
+- **New activity → Ping** matches any of the selected pings since Done. For example, select **Mention** and **Review request** to catch either. Add **Team mention** if you want those too.
+- **Item → Ping** also matches pings from before Done. Use this when you want to keep following a conversation you were once asked to review.
+- **Review requested now** uses the same outstanding status as the Review requests folder. Rules only organize pending work.
+
+GitHub supplies one reason per notification thread. It can persist across updates. A repeated reason alone does not count as a new ping. gitwatcher also looks for personal mentions in incoming feedback and checks for renewed review requests. Ping history is limited to what gitwatcher has observed. Repeated team mentions and changes between polls can be missed.
+
+Select a condition chip to edit its rule. **Edit filter** accepts text filters. Spaces combine conditions and commas offer alternatives within a condition. Some fields depend on the next metadata refresh.
+
+| Destination | Filter |
 | --- | --- |
-| Needs me | `new:mention,team_mention,review_requested` |
-| Feedback | `new:comment` |
+| My PR feedback | `is:my_pr has:feedback` |
+| Feedback in two repos | `is:my_pr has:feedback repo:studio/web,studio/api` |
+| Needs my review | `is:review_requested` |
+| Needs me | `since:mention,team_mention,review_requested` |
+| Unseen feedback | `new:comment` |
 | Changes requested | `org:studio type:pr review:changes_requested` |
 | Triage | `repo:studio/app type:issue label:"needs review"` |
-| Other | `*` |
 
-You can also filter by `author`, `state`, `reviewer` and notification `reason`. Some fields depend on the next metadata refresh. **Notify** controls banners and **Count** controls the menu-bar and Dock badge. **Hide** suppresses both while a rule matches. Recover items under **Hidden**. Collapse a group by its header or use **Done group** to finish it.
+Older settings migrate automatically on account load. A final `*` becomes the fallback. Earlier wildcards keep their priority. Existing `new:review_requested` filters still check the latest ping. Use `ping:review_requested` for any observed request. You can also filter by `author`, `state`, `reviewer` and notification `reason`. Collapse a group by its header or use **Done group** to finish it.
 
 **Read all ↗** marks GitHub threads read for the filtered list, leaving local replies intact. **Done all** offers local completion or a separate GitHub confirmation. Check the scope and count before confirming. If the filter or affected items change, select the action again. **Confirm Done on GitHub** offers to clear the matching notification when finishing one item. **Restore** and **Mark unread** apply locally. GitHub subscription changes affect other clients too.
 
@@ -72,7 +100,7 @@ You can also filter by `author`, `state`, `reviewer` and notification `reason`. 
 - **Merge.** Inspect checks and review status, update the branch, convert to draft or mark ready. Choose a merge method, toggle auto-merge or join or leave a merge queue where available. Stack auto-merge checks each listed head before requesting GitHub auto-merge. Individual requests can succeed or fail separately.
 - **Drafts.** Unsent replies, new issue and PR forms, and unfinished inline comments stay available as you navigate until you quit or switch accounts. Reopen the same form or line to resume. Choose **Add to review** to keep an inline draft on this device across restarts. Changing the review cancels its pending confirmation.
 - **Recover.** Confirm writes before sending. GitHub permissions and repository policies determine which actions succeed. **Outbox** preserves failed and interrupted submissions. Inspect the full text and inline comments and check GitHub before retrying, especially after a timeout.
-- **Navigate.** Outside text fields, J and K move between items, D opens the PR summary or issue discussion, C opens the diff, ⇧L defers and ⇧D marks done. ⌘Return keeps a tab, ⌃Tab switches tabs and ⌘⇧T restores one. ⌘R refreshes subject to GitHub's polling interval.
+- **Navigate.** Outside text fields, J and K select conversations. S toggles the preview. D opens the summary or discussion, where N and P jump between unseen comments and reviews. Return keeps a tab and C opens a PR diff in a tab. The Inbox tab takes you back, as does closing the last active tab. ⇧L defers and ⇧D marks done. ⌃Tab switches tabs and ⌘⇧T restores one. ⌘R refreshes subject to GitHub's polling interval.
 
 ## Coverage and limits
 
