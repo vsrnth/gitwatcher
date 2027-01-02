@@ -343,6 +343,36 @@ test("removing offline snapshots shows the affected count and requires confirmat
   await app.waitFor("Prefetch PR diffs")
 })
 
+test("sidebar selection and counts follow the open folder or panel", async () => {
+  const app = await open("./Demo.tsx", { width: 1260, height: 800 })
+  expect(app.layout("label:All activity folder")?.clipped).toBe(false)
+  expect(app.accessibility("label:Inbox folder")).toMatchObject({ selected: true, value: "6 items" })
+  await app.press("label:My issues folder")
+  expect(app.accessibility("label:My issues folder")).toMatchObject({ selected: true, value: "1 item" })
+  await app.press("Outbox")
+  expect(app.accessibility("label:Outbox")?.selected).toBe(true)
+  expect(app.accessibility("label:My issues folder")?.selected).toBe(false)
+  await app.press("Back")
+  expect(app.accessibility("label:My issues folder")?.selected).toBe(true)
+  await app.press("label:Open a PR or issue")
+  await app.waitFor("id:launcher")
+})
+
+test("custom inbox groups stay visible after selection changes the label weight", async () => {
+  const app = await open("./Demo.tsx", { width: 1260, height: 800 })
+  const name = "Infrastruktur und Bereitstellungsanfragen"
+  await app.press("Settings")
+  await app.type("id:group-name", name)
+  await app.type("id:rule", "*")
+  await app.press("Add rule")
+  await app.scroll("id:folders", 500)
+  const group = "label:" + name + " group"
+  await app.press(group)
+  expect(app.accessibility(group)?.selected).toBe(true)
+  expect(app.layout(group)?.clipped).toBe(false)
+  await app.waitFor("6 items")
+})
+
 test("a narrow window keeps folders, results and the reader reachable", async () => {
   const app = await open("./Demo.tsx", { width: 320, height: 680 })
   await app.press("Folders")
