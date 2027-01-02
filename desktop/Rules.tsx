@@ -1,8 +1,8 @@
-import { computed, signal, View } from "nsh"
-import { colors, Button, Field, Label, wrap, rule } from "./ui"
+import { computed, fontScale, signal, View } from "nsh"
+import type { ViewRef } from "nsh/types"
+import { colors, Button, Field, Label, wrap } from "./ui"
 import type { Store } from "./store"
 import type { Group } from "./model"
-import { countText } from "./countText"
 
 export function Rules(props: { s: Store }) {
   const s = props.s,
@@ -10,8 +10,8 @@ export function Rules(props: { s: Store }) {
     pattern = signal(""),
     name = signal(""),
     editing = signal(-1),
-    attempted = signal(false),
-    removing = signal(false)
+    attempted = signal(false)
+  let editor: ViewRef
   const removed = signal<{ rule: Group; index: number }[]>([])
   function undoRemove() {
     const last = removed().at(-1)
@@ -27,7 +27,6 @@ export function Rules(props: { s: Store }) {
       ? "Choose a unique group name."
       : "",
   )
-  const snapshotCount = computed(() => Object.values(b().items).filter((i) => i.cached).length)
   function clear() {
     attempted.set(false)
     pattern.set("")
@@ -58,42 +57,14 @@ export function Rules(props: { s: Store }) {
     clear()
     s.touch()
   }
-  function change(key: "ownPRs" | "ownIssues" | "cacheDiffs" | "syncDone") {
-    const box = b()
-    box[key] = !box[key]
-    if (key === "cacheDiffs" && !box.cacheDiffs) {
-      removing.set(false)
-      for (const i of Object.values(box.items)) {
-        delete i.cached
-        delete i.cachedAt
-      }
-    }
-    if ((key === "ownPRs" || key === "ownIssues") && box[key]) {
-      box.lastSearch = 0
-      for (const i of Object.values(box.items))
-        if (i.mine && !i.done && i.state === "open" && (i.type === "Issue") === (key === "ownIssues"))
-          i.unread = true
-    }
-    s.touch()
-  }
   return (
     <View style={{ gap: 12 }}>
-      <Label strong size={16} text="Inbox preferences" />
-      <View style={wrap}>
-        <Button active={!!b().ownPRs} label="Include my PRs" on={() => change("ownPRs")} />
-        <Button active={!!b().ownIssues} label="Include my issues" on={() => change("ownIssues")} />
-        <Button active={!!b().syncDone} label="Confirm Done on GitHub" on={() => change("syncDone")} />
-      </View>
-      <Label
-        color={colors().muted}
-        text="Include your open work even without feedback. Confirm Done on GitHub also offers to clear the matching notification when you finish an item."
-      />
-      <Label strong size={16} text="Inbox groups" />
       <Label
         color={colors().muted}
         text="First match wins. Combine filters with spaces and alternatives with commas. Use * for all other items."
       />
       <View style={wrap}>
+        <Label text="Templates" size={12} strong color={colors().muted} />
         <Button
           label="Needs me"
           on={() => {
@@ -116,17 +87,42 @@ export function Rules(props: { s: Store }) {
           }}
         />
       </View>
-      <View style={wrap}>
-        <View style={{ flex: 1, minWidth: 150 }}>
+      <View
+        ref={(node) => {
+          editor = node
+        }}
+        style={{ ...wrap, alignItems: "flex-start", gap: 12 }}
+      >
+        <View style={{ gap: 6, flexGrow: 1, flexBasis: 140 * fontScale(), maxWidth: "100%" }}>
+          <Label text="Group name" size={12} strong />
           <Field
             id="group-name"
             value={name()}
             change={name.set}
-            placeholder="Group name"
+            label="Group name"
+            placeholder="e.g. Triage"
             error={nameError()}
           />
+          <If when={nameError()}>
+            <View role="alert" accessibilityLiveRegion="assertive">
+              <Label color={colors().danger} text={nameError()} />
+            </View>
+          </If>
         </View>
+        <View style={{ gap: 6, flexGrow: 2, flexBasis: 240 * fontScale(), maxWidth: "100%" }}>
+          <Label text="Group filter" size={12} strong />
+          <Field
+            id="rule"
+            label="Group filter"
+            value={pattern()}
+            change={pattern.set}
+            placeholder="org:studio type:pr"
+          />
+        </View>
+      </View>
+      <View style={wrap}>
         <Button
+          primary
           label={editing() < 0 ? "Add rule" : "Update rule"}
           disabled={!name().trim() || !pattern().trim()}
           on={add}
@@ -135,18 +131,6 @@ export function Rules(props: { s: Store }) {
           <Button label="Cancel" on={clear} />
         </If>
       </View>
-      <If when={nameError()}>
-        <View role="alert" accessibilityLiveRegion="assertive">
-          <Label color={colors().danger} text={nameError()} />
-        </View>
-      </If>
-      <Field
-        id="rule"
-        label="Group filter"
-        value={pattern()}
-        change={pattern.set}
-        placeholder="org:studio type:pr"
-      />
       <If when={removed().at(-1)}>
         {(last) => (
           <View style={wrap} ref={(node) => node.reveal({ vertical: "nearest", animated: false })}>
@@ -157,9 +141,9 @@ export function Rules(props: { s: Store }) {
       </If>
       <Each of={b().groups}>
         {(g, k) => (
-          <View style={{ ...rule(), paddingBottom: 12, gap: 6 }}>
+          <View style={{ borderTopWidth: 1, borderTopColor: colors().edge, paddingTop: 12, gap: 8 }}>
             <View style={wrap}>
-              <View style={{ flex: 1, minWidth: 120 }}>
+              <View style={{ flex: 1, minWidth: 80, maxWidth: "100%" }}>
                 <Label text={g().name} strong />
               </View>
               <Button small label="Up" disabled={!k()} on={() => move(k(), -1)} />
@@ -177,6 +161,7 @@ export function Rules(props: { s: Store }) {
                   editing.set(k())
                   name.set(g().name)
                   pattern.set(g().pattern)
+                  editor.reveal({ animated: false })
                 }}
               />
               <Button
@@ -206,48 +191,6 @@ export function Rules(props: { s: Store }) {
           </View>
         )}
       </Each>
-      <Label text="Offline review" size={16} strong />
-      <Label
-        color={colors().muted}
-        text="Keep up to ten PR snapshots including private code on this device. Turning this off removes cached snapshots, preserving drafts and review history."
-      />
-      <If
-        when={removing()}
-        else={
-          <View style={wrap}>
-            <Button
-              red={b().cacheDiffs}
-              label={b().cacheDiffs ? "Remove offline snapshots" : "Prefetch PR diffs"}
-              on={() => (b().cacheDiffs ? removing.set(true) : change("cacheDiffs"))}
-            />
-          </View>
-        }
-      >
-        <View role="alert" accessibilityLiveRegion="assertive">
-          <Label
-            strong
-            text={
-              snapshotCount()
-                ? "Turn off prefetching and remove all offline snapshots from this device?"
-                : "Turn off prefetching? There are no saved snapshots."
-            }
-          />
-        </View>
-        <View style={wrap}>
-          <Button label="Cancel" on={() => removing.set(false)} />
-          <Button
-            id="confirm-remove-snapshots"
-            primary
-            red
-            label={
-              !snapshotCount()
-                ? "Turn off prefetching"
-                : countText(snapshotCount(), "Remove {count} snapshot", "Remove {count} snapshots")
-            }
-            on={() => change("cacheDiffs")}
-          />
-        </View>
-      </If>
     </View>
   )
 }

@@ -22,11 +22,20 @@ const icons = {
   "My issues": [circle, "M8 5v3M8 11v.1"],
   Later: ["M2 4h5q5 0 5 5v4m-3-3 3 3 3-3"],
   Hidden: ["M2 2l12 12M3.5 5.5 1 8q4 6 9 4M6 4q5-2 9 4l-2 2"],
+  Repositories: ["M8 4Q5 1.5 1.5 3v10Q5 11.5 8 14q3-2.5 6.5-1V3Q11 1.5 8 4Z", "M8 4v10"],
+  Outbox: ["M2 9v4.5h12V9M8 10V1.5M5 4.5l3-3 3 3"],
+  Settings: [
+    "M6.7 1h2.6l.5 1.8 1.5.9 1.8-.5 1.3 2.3-1.3 1.3v2.4l1.3 1.3-1.3 2.3-1.8-.5-1.5.9-.5 1.8H6.7l-.5-1.8-1.5-.9-1.8.5-1.3-2.3 1.3-1.3V6.8L1.6 5.5l1.3-2.3 1.8.5 1.5-.9Z",
+    "M10.3 8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0",
+  ],
+  Group: ["M1.5 3h5l1.5 2h6.5v8h-13Z"],
+  "Search results": ["M11.5 6.5a5 5 0 1 1-10 0 5 5 0 1 1 10 0M10 10l4.5 4.5"],
+  Open: ["M3 8h10M8 3v10"],
+  Sync: ["M14 2.5v4h-4M2 13.5v-4h4M14 6.5A6.2 6.2 0 0 0 2.3 5.7M2 9.5a6.2 6.2 0 0 0 11.7.8"],
 } as const
-type Folder = keyof typeof icons
-export const folders = Object.keys(icons) as Folder[]
+export type IconName = keyof typeof icons
 
-export function FolderIcon(p: { name: Folder; active: boolean; label?: string }) {
+export function FolderIcon(p: { name: IconName; active?: boolean; label?: string }) {
   const size = () => 16 * Math.max(1, fontScale())
   return (
     <Canvas
@@ -41,7 +50,8 @@ export function FolderIcon(p: { name: Folder; active: boolean; label?: string })
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         ctx.lineWidth = p.active ? 2 : 1.5
-        ctx.strokeStyle = colors().accent
+        const color = p.active ? colors().accent : colors().muted
+        ctx.strokeStyle = color
         if (filled) {
           ctx.fillStyle = colors().accent
           ctx.fill(path)
@@ -49,7 +59,7 @@ export function FolderIcon(p: { name: Folder; active: boolean; label?: string })
         ctx.stroke(path)
         if (detail) {
           ctx.lineWidth = 1.5
-          ctx.strokeStyle = filled ? colors().onAccent : colors().accent
+          ctx.strokeStyle = filled ? colors().onAccent : color
           ctx.stroke(new Path2D(detail))
         }
       }}

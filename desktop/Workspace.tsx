@@ -1,9 +1,6 @@
-import { Rules } from "./Rules"
+import { Settings } from "./Settings"
 import { Repos } from "./Repos"
-import { Application } from "nsh/desktop"
 import {
-  platform,
-  colorScheme,
   Image,
   View,
   Scroll,
@@ -20,7 +17,6 @@ import { editor, type Store } from "./store"
 import { Reader } from "./Review"
 import { actionLabel } from "./copy"
 import { countText } from "./countText"
-import { themes, themeNames, type ThemeName } from "./colors"
 import {
   colors,
   Theme,
@@ -50,7 +46,8 @@ import {
   acknowledge,
 } from "./model"
 import icon from "./Icon.svg"
-import { FolderIcon, folders } from "./FolderIcon"
+import { FolderIcon } from "./FolderIcon"
+import { Sidebar } from "./Sidebar"
 
 function searchAction(value: string) {
   if (parseItemLink(value)) return "Watch and open"
@@ -65,190 +62,12 @@ const folderHints: Record<string, string> = {
   Done: "Select Done on a conversation to move it here.",
   Hidden: "Hide an inbox group in Settings to move its items here.",
 }
-function settingsChange(s: Store, fn: () => void) {
-  fn()
-  s.touch()
-}
 function hintsFor(bindings: Record<string, string>) {
   return Object.entries(bindings)
     .map(([keys, label]) => keymap.label(keys) + "  " + label)
     .join("     ")
 }
 
-function ThemeOption(p: { s: Store; name: ThemeName }) {
-  const sample = () => themes[p.name][colorScheme()]
-  const selected = () => p.s.theme() === p.name
-  const size = () => 18 * Math.max(1, fontScale())
-  return (
-    <View
-      role="button"
-      focusable
-      accessibilityLabel={p.name}
-      accessibilityState={{ pressed: selected() }}
-      focusVisibleStyle={focusRing()}
-      hoverStyle={{ backgroundColor: colors().hover }}
-      onPress={() => p.s.chooseTheme(p.name)}
-      style={{
-        ...row,
-        gap: 6,
-        cursor: "pointer",
-        backgroundColor: selected() ? colors().soft : colors().pale,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 6,
-      }}
-    >
-      <View
-        style={{
-          width: size(),
-          height: size(),
-          borderRadius: size() / 2,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: sample().accentFill,
-        }}
-      >
-        <If when={selected()}>
-          <Label text="✓" size={12} strong color={sample().onFill} />
-        </If>
-      </View>
-      <Label text={p.name} size={12} strong color={selected() ? colors().accent : colors().ink} />
-    </View>
-  )
-}
-
-function Settings(props: { s: Store }) {
-  const s = props.s
-  const b = s.box
-  return (
-    <Scroll
-      scrollbar={scrollbar("Scroll settings")}
-      style={{ flex: 1 }}
-      contentStyle={{ padding: 24, gap: 16 }}
-    >
-      <View style={row}>
-        <Label text="Settings" fill strong size={21} />
-        <Button label="Back" on={() => s.panel.set("")} />
-      </View>
-      <View style={wrap}>
-        <Label text="Appearance" strong size={16} />
-        <Each of={["system", "light", "dark"] as const}>
-          {(mode) => (
-            <Button
-              label={mode()[0].toUpperCase() + mode().slice(1)}
-              active={s.appearance() === mode()}
-              on={() => s.chooseAppearance(mode())}
-            />
-          )}
-        </Each>
-      </View>
-      <View style={wrap}>
-        <Label text="Theme" strong size={16} />
-        <Each of={themeNames}>
-          {(name) => <ThemeOption s={s} name={name()} />}
-        </Each>
-      </View>
-      <Label text="Notification settings" strong size={16} />
-      <View style={wrap}>
-        <Button
-          active={b().alerts}
-          label="Show notification banners"
-          on={s.enable}
-        />
-        <Button
-          active={b().previews}
-          label="Show private previews"
-          on={() => settingsChange(s, () => (b().previews = !b().previews))}
-        />
-        <Button
-          active={s.launch()}
-          label="Launch at login"
-          on={s.startup}
-        />
-      </View>
-      <Label
-        text="Previews include private repository names and feedback on the lock screen. Leave them off for generic alerts."
-        color={colors().muted}
-      />
-      <View style={wrap}>
-        <Button
-          label={b().paused > s.now() ? "Resume alerts" : "Pause alerts for 1h"}
-          on={() =>
-            settingsChange(s, () => (b().paused = b().paused > s.now() ? 0 : Date.now() + 3600000))
-          }
-        />
-        <Button
-          label={b().bots ? "Ignore new bot comments" : "Include bot comments"}
-          on={() => settingsChange(s, () => (b().bots = !b().bots))}
-        />
-        <Button
-          label="GitHub preferences ↗"
-          on={() => s.open("https://github.com/settings/notifications")}
-        />
-      </View>
-      <Rules s={s} />
-      <Label text="Watched repositories" size={16} strong />
-      <Label
-        text="Enter owner/repo in search to watch its open PRs in gitwatcher. Use a PR or issue link to watch one conversation."
-        color={colors().muted}
-      />
-      <Each of={b().repos}>
-        {(r, k) => (
-          <View style={row}>
-            <Label fill text={r()} />
-            <Button
-              label="Stop watching"
-              on={() => settingsChange(s, () => b().repos.splice(k(), 1))}
-            />
-          </View>
-        )}
-      </Each>
-      <Label text="Shortcuts" size={16} strong />
-      <Label
-        text={hintsFor({
-          "mod+j": "Next",
-          "mod+k": "Previous",
-          "mod+r": "Refresh",
-          "mod+shift+d": "Done",
-        })}
-      />
-      <Label
-        text={hintsFor({
-          "mod+1": "Summary or discussion",
-          "mod+2": "Open diff",
-          "mod+3": "Review",
-          "mod+4": "Manage",
-        })}
-      />
-      <Label
-        color={colors().muted}
-        text={
-          "PR metadata, feedback, read history, drafts and the outbox are stored on this device under your GitHub user ID. Full diff snapshots are opt-in. Closing the window keeps syncing. Quit with " +
-          keymap.label("mod+q") +
-          "."
-        }
-      />
-      <If when={platform.os === "linux"}>
-        <View style={row}>
-          <Label
-            fill
-            color={colors().muted}
-            text="If your desktop has no tray icon, launch gitwatcher again to reopen the inbox."
-          />
-          <Button label="Quit gitwatcher" on={() => Application.quit()} />
-        </View>
-      </If>
-      <If when={s.box().alerts}>
-        <View style={row}>
-          <Button label="Send a test notification" on={() => s.testBanner()} />
-        </View>
-      </If>
-      <If when={s.issue()}>
-        <Label text={s.issue()} color={colors().danger} />
-      </If>
-    </Scroll>
-  )
-}
 function Outbox(props: { s: Store }) {
   const s = props.s
   const retry = signal(""),
@@ -572,7 +391,6 @@ function WorkspaceContent(props: { s: Store }) {
   const s = props.s
   const scale = () => Math.max(1, fontScale())
   const compact = computed(() => windowSize().width < 1050 * scale())
-  const wideSidebar = () => compact() && windowSize().width >= 465 * scale()
   const visible = (pane: "Folders" | "List" | "Reader") => !compact() || s.pane() === pane
   const canAct = () => visible("Reader") && !s.panel()
   effect(() => {
@@ -827,124 +645,14 @@ function WorkspaceContent(props: { s: Store }) {
         </View>
       </If>
       <View style={{ flex: 1, flexDirection: "row" }}>
-        <View
-          style={{
-            flexDirection: "column",
-            display: visible("Folders") ? "flex" : "none",
-            width: compact() ? "100%" : 202 * scale(),
-            backgroundColor: colors().secondarySurface,
-            borderEndWidth: 1,
-            borderEndColor: colors().edge,
-            padding: 12,
-            gap: 10,
-          }}
-        >
-          <View style={{ ...row, padding: 6 }}>
-            <Image src={icon} style={{ width: 34, height: 34 }} />
-            <Label fill strong size={18} text="gitwatcher" />
-            <Button small label="＋" hint="Open a PR or issue" on={launch} />
-          </View>
-          <Scroll
-            style={{ flex: 1 }}
-            contentStyle={{ gap: 3, paddingEnd: 9 }}
-            scrollbar={scrollbar("Scroll folders")}
-          >
-            <Each of={folders}>
-              {(f, k) => (
-                <View>
-                  <If when={k() === 6 || k() === 8}>
-                    <View style={{ height: 13 }} />
-                  </If>
-                  <View
-                    role="button"
-                    accessibilityState={{ selected: s.folder() === f() }}
-                    focusVisibleStyle={focusRing()}
-                    onPress={() => go(f())}
-                    hoverStyle={{ backgroundColor: colors().navigationHover }}
-                    style={{
-                      ...row,
-                      paddingHorizontal: 9,
-                      minHeight: 33,
-                      paddingVertical: 5,
-                      borderRadius: 7,
-                      cursor: "pointer",
-                      backgroundColor: f() === s.folder() ? colors().navigationSelected : "transparent",
-                    }}
-                  >
-                    <View style={{ width: 17 * scale(), alignItems: "center" }}>
-                      <FolderIcon name={f()} active={s.folder() === f()} />
-                    </View>
-                    <Label
-                      text={f()}
-                      strong={s.folder() === f()}
-                      fill
-                      color={s.folder() === f() ? colors().accent : colors().ink}
-                    />
-                    <Label
-                      color={colors().muted}
-                      size={11}
-                      text={String(
-                        all().filter((i) => belongs(s.box(), i, f(), s.now())).length || "",
-                      )}
-                    />
-                  </View>
-                </View>
-              )}
-            </Each>
-            <Each of={s.box().groups.filter((g) => !g.hidden)}>
-              {(g) => (
-                <Button
-                  label={"• " + g().name}
-                  active={s.folder() === "• " + g().name}
-                  on={() => go("• " + g().name)}
-                />
-              )}
-            </Each>
-            <If when={s.results().length}>
-              <Button
-                label="Search results"
-                active={s.folder() === "Search results"}
-                on={() => go("Search results")}
-              />
-            </If>
-          </Scroll>
-          <View
-            style={{
-              ...(wideSidebar() ? wrap : {}),
-              gap: 4,
-              borderTopWidth: 1,
-              borderTopColor: colors().edge,
-              paddingTop: 9,
-            }}
-          >
-            <Button
-              label="Repositories"
-              disabled={!s.login()}
-              active={s.panel() === "Repos"}
-              on={() => s.panel.set("Repos")}
-            />
-            <Button
-              label={"Outbox" + (s.box().jobs.length ? "   " + s.box().jobs.length : "")}
-              active={s.panel() === "Outbox"}
-              on={() => s.panel.set("Outbox")}
-            />
-            <Button
-              label="Settings"
-              active={s.panel() === "Settings"}
-              on={() => s.panel.set("Settings")}
-            />
-            <View style={{ ...row, padding: 5, flex: wideSidebar() ? 1 : undefined }}>
-              <Label
-                fill
-                text={s.login() ? "@" + s.login() : "GitHub CLI"}
-                strong
-                color={colors().muted}
-                lines={1}
-              />
-              <Button small label="Sync" on={() => s.sync(true)} />
-            </View>
-          </View>
-        </View>
+        <Sidebar
+          s={s}
+          compact={compact()}
+          visible={visible("Folders")}
+          items={all()}
+          go={go}
+          launch={launch}
+        />
         <View
           style={{
             flexDirection: "column",
